@@ -4,9 +4,9 @@ A 9-inch touch panel for Star Citizen that shows what your ship is doing and pre
 game's own telemetry service, plugs into your PC with one USB cable, and sits on your desk in a 3D-printed case styled
 after a fighter jet's MFD.
 
-[![The panel in flight, taking hits and changing ships](docs/img/demo.gif)](docs/demo.mp4)
+[![The panel in flight, taking hits and changing ships](docs/img/demo.gif)](https://github.com/Grndnpnd/sc-cockpit/raw/main/docs/demo.mp4)
 
-**[Watch the full demo](docs/demo.mp4)** (79 seconds, no sound). It is the panel's own screen code running on a PC with made-up
+**[Download the full demo](https://github.com/Grndnpnd/sc-cockpit/raw/main/docs/demo.mp4)** (79 seconds, 3.5 MB, no sound). It is the panel's own screen code running on a PC with made-up
 flight data, inside a render of the case: see [what has been tested](#what-has-been-tested).
 
 ![The panel in its case](docs/img/case-front.jpg)
