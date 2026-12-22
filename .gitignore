@@ -1,0 +1,22 @@
+# made on your own PC by setup.ps1
+.venv/
+__pycache__/
+proto/
+bridge/sc_telemetry_pb2.py
+bridge/sc_telemetry_pb2_grpc.py
+assets/ships/
+# private: your own play data and keys
+captures/
+bridge/panel_key.txt
+# build leftovers
+.pio/
+*.log
+panel/shots/
+panel/factory/
+tree9.json
+*.blend
+case/source/stl/
+case/source/export/
+case/source/renders/
+.vs/
+.vscode/

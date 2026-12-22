@@ -1,0 +1,77 @@
+{
+  "flight": [
+    {"action": "v_toggle_landing_system", "label": "Gear", "icon": "airplane-landing", "lamp": "gear"},
+    {"action": "v_vtol_toggle", "label": "VTOL", "icon": "arrow-expand-vertical", "lamp": "vtol"},
+    {"action": "v_lights", "label": "Lights", "icon": "car-light-high", "lamp": "lights"},
+    {"action": "v_toggle_all_doors", "label": "Doors", "icon": "door-open", "lamp": "doors"},
+    {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
+    {"action": "v_atc_request", "label": "Call ATC", "icon": "radio-tower"},
+    {"action": "v_flightready", "label": "Flight ready", "icon": "airplane-takeoff"},
+    {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
+    {"action": "v_power_toggle", "label": "Power", "icon": "power", "lamp": "power"},
+    {"action": "v_power_toggle_thrusters", "label": "Engines", "icon": "engine", "lamp": "engines"},
+    {"action": "v_power_toggle_shields", "label": "Shields", "icon": "shield", "lamp": "shields"},
+    {"action": "v_power_toggle_weapons", "label": "Weapons", "icon": "pistol", "lamp": "weapons"},
+    {"action": "v_ifcs_toggle_gforce_safety", "label": "G-safe", "icon": "weight-lifter", "lamp": "gsafe"},
+    {"action": "v_ifcs_speed_limiter_toggle", "label": "Limiter", "icon": "gauge", "lamp": "limiter"},
+    {"action": "v_ifcs_toggle_esp", "label": "ESP", "icon": "crosshairs", "lamp": "esp"},
+    {"action": "v_target_hail", "label": "Hail target", "icon": "phone"}
+  ],
+  "ship": [
+    {"action": "v_power_toggle", "label": "Power", "icon": "power", "lamp": "power"},
+    {"action": "v_power_toggle_thrusters", "label": "Engines", "icon": "engine", "lamp": "engines"},
+    {"action": "v_power_toggle_shields", "label": "Shields", "icon": "shield", "lamp": "shields"},
+    {"action": "v_power_toggle_weapons", "label": "Weapons", "icon": "pistol", "lamp": "weapons"},
+    {"action": "v_lights", "label": "Lights", "icon": "car-light-high", "lamp": "lights"},
+    {"action": "v_toggle_landing_system", "label": "Landing gear", "icon": "airplane-landing", "lamp": "gear"},
+    {"action": "v_vtol_toggle", "label": "VTOL", "icon": "arrow-expand-vertical", "lamp": "vtol"},
+    {"action": "v_toggle_all_doors", "label": "Doors open", "icon": "door-open", "lamp": "doors_open"},
+    {"action": "v_toggle_all_doorlocks", "label": "Door locks", "icon": "lock", "lamp": "locks"},
+    {"action": "v_ifcs_gravity_compensation_toggle", "label": "Gravity comp", "icon": "earth", "lamp": "gravcomp"}
+  ],
+  "pilot": [
+    {"action": "mobiglas", "label": "mobiGlas", "icon": "cellphone"},
+    {"action": "v_starmap", "label": "Starmap", "icon": "map"},
+    {"action": "toggle_flashlight", "label": "Flashlight", "icon": "flashlight"},
+    {"action": "toggleEquipHelmet", "label": "Helmet", "icon": "racing-helmet"},
+    {"action": "visor_wipe", "label": "Visor", "icon": "broom"},
+    {"action": "pc_pit_inventory", "label": "Inventory", "icon": "bag-personal"}
+  ],
+  "tools": {
+    "mining": {
+      "ships": ["misc_prospector", "argo_mole", "drak_golem", "grin_roc", "grin_roc_ds", "argo_atls_geo", "argo_atls_geo_ikti_ntls",
+                "gama_hyun", "rsi_arrastra", "rsi_orion"],
+      "buttons": [
+        {"action": "v_set_mining_mode", "label": "Mining mode", "icon": "pickaxe", "lamp": "mining"},
+        {"action": "v_set_flight_mode", "label": "Flight mode", "icon": "airplane-takeoff", "lamp": "flying"},
+        {"action": "v_mining_use_consumable1", "label": "Module 1", "icon": "numeric-1-box"},
+        {"action": "v_mining_use_consumable2", "label": "Module 2", "icon": "numeric-2-box"},
+        {"action": "v_mining_use_consumable3", "label": "Module 3", "icon": "numeric-3-box"},
+        {"action": "v_mining_use_permanent_modifier", "label": "Modifier", "icon": "chip"},
+        {"action": "v_toggle_mining_laser_type", "label": "Switch laser", "icon": "laser-pointer"},
+        {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
+        {"action": "v_set_scan_mode", "label": "Scan mode", "icon": "crosshairs", "lamp": "scanning"},
+        {"action": "v_scanning_trigger_scan", "label": "Scan", "icon": "magnify"},
+        {"action": "v_jettison_volatile_cargo", "label": "Jettison", "icon": "bomb"},
+        {"action": "v_vtol_toggle", "label": "VTOL", "icon": "arrow-expand-vertical", "lamp": "vtol"}
+      ]
+    },
+    "salvage": {
+      "ships": ["drak_vulture", "aegs_reclaimer", "misc_fortune", "argo_moth", "rsi_salvation", "gama_hyun"],
+      "buttons": [
+        {"action": "v_set_salvage_mode", "label": "Salvage mode", "icon": "recycle", "lamp": "salvaging"},
+        {"action": "v_set_flight_mode", "label": "Flight mode", "icon": "airplane-takeoff", "lamp": "flying"},
+        {"action": "v_salvage_focus_left", "label": "Left head", "icon": "arrow-left-bold"},
+        {"action": "v_salvage_focus_right", "label": "Right head", "icon": "arrow-right-bold"},
+        {"action": "v_salvage_focus_all_heads", "label": "All heads", "icon": "select-group"},
+        {"action": "v_salvage_cycle_modifiers_focused", "label": "Modifier", "icon": "chip"},
+        {"action": "v_salvage_focus_fracture", "label": "Fracture", "icon": "hammer"},
+        {"action": "v_salvage_focus_disintegrate", "label": "Disintegrate", "icon": "atom"},
+        {"action": "v_salvage_decrease_beam_spacing", "label": "Narrower", "icon": "arrow-collapse-horizontal"},
+        {"action": "v_salvage_increase_beam_spacing", "label": "Wider", "icon": "arrow-expand-horizontal"},
+        {"action": "v_salvage_toggle_beam_spacing_axis", "label": "Turn beams", "icon": "screen-rotation"},
+        {"action": "v_salvage_toggle_gimbal_mode", "label": "Gimbal", "icon": "axis-arrow"}
+      ]
+    }
+  }
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC Cockpit</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="frame">
+  <header id="top">
+    <div class="link"><span id="link-dot" class="dot"></span><span id="link-text">starting</span></div>
+    <div class="ship"><b id="ship-name">No ship</b><span id="ship-maker"></span></div>
+    <div id="master-mode" class="chip">—</div>
+    <div class="loc" id="location">—</div>
+    <div class="uec"><span id="uec">—</span> <small>aUEC</small></div>
+    <div class="perf"><span id="fps">—</span> fps · <span id="ping">—</span> ms</div>
+  </header>
+
+  <main id="body">
+    <section class="col" id="col-systems" data-section="vehicle">
+      <h2>Annunciators</h2>
+      <div id="ann" class="ann-grid"></div>
+      <h2>Power</h2>
+      <div id="power" class="power-grid"></div>
+      <div class="row-status">
+        <span id="st-lights" class="pill">Lights</span>
+        <span id="st-doors" class="pill">Doors</span>
+        <span id="st-lock" class="pill">Lock</span>
+      </div>
+    </section>
+
+    <section class="col" id="col-flight" data-section="vehicle">
+      <div class="flight-top">
+        <div class="big"><span id="speed">—</span><small>m/s</small></div>
+        <div class="readouts">
+          <div><label>ALT</label><span id="alt">—</span></div>
+          <div><label>RADAR</label><span id="ralt">—</span></div>
+          <div><label>VSI</label><span id="vsi">—</span></div>
+          <div><label>HDG</label><span id="hdg">—</span></div>
+          <div><label>G</label><span id="gmeter">—</span></div>
+        </div>
+      </div>
+      <div class="bars">
+        <div class="bar"><label>H₂</label><i><b id="bar-h2"></b></i><span id="v-h2"></span></div>
+        <div class="bar"><label>QT</label><i><b id="bar-qt"></b></i><span id="v-qt"></span></div>
+        <div class="bar"><label>BOOST</label><i><b id="bar-boost"></b></i><span id="v-boost"></span></div>
+        <div class="bar"><label>HULL</label><i><b id="bar-hull"></b></i><span id="v-hull"></span></div>
+      </div>
+      <div class="row-status">
+        <span id="st-gear" class="pill">Gear</span>
+        <span id="st-vtol" class="pill">VTOL</span>
+        <span id="st-landed" class="pill">Landed</span>
+      </div>
+      <div id="ifcs" class="chips"></div>
+      <div class="qt" id="qt-box">
+        <div class="qt-head"><b>Quantum</b> <span id="qt-state">—</span> <span id="qt-dest"></span></div>
+        <div class="bar thin"><label>SPOOL</label><i><b id="bar-spool"></b></i></div>
+        <div class="bar thin"><label>CAL</label><i><b id="bar-cal"></b></i></div>
+        <div class="qt-eta" id="qt-eta"></div>
+      </div>
+      <div class="shields">
+        <label>Shields</label>
+        <div id="shield-faces" class="faces"></div>
+      </div>
+    </section>
+
+    <section class="col" id="col-pilot" data-section="actor">
+      <h2>Pilot <span id="pilot-name" class="muted"></span></h2>
+      <div class="bars small">
+        <div class="bar"><label>HP</label><i><b id="bar-hp"></b></i><span id="v-hp"></span></div>
+        <div class="bar"><label>O₂</label><i><b id="bar-o2"></b></i><span id="v-o2"></span></div>
+        <div class="bar"><label>FOOD</label><i><b id="bar-food"></b></i><span id="v-food"></span></div>
+        <div class="bar"><label>DRINK</label><i><b id="bar-drink"></b></i><span id="v-drink"></span></div>
+      </div>
+      <div class="vitals-line"><span id="hr">—</span> bpm · <span id="temp">—</span> °C · ext <span id="ext">—</span> °C</div>
+      <div class="contract" id="contract"><span class="muted">No tracked contract</span></div>
+      <div class="cm" id="cm"></div>
+      <h2>Events</h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+
+  <footer id="buttons">
+    <nav id="tabs"></nav>
+    <div id="btn-grid"></div>
+    <div id="toast"></div>
+  </footer>
+</div>
+<p id="under">1024×600 panel mockup · <a href="/api/state" target="_blank">raw state</a> · <a href="/api/actions" target="_blank">actions</a></p>
+<script src="/static/app.js"></script>
+</body>
+</html>

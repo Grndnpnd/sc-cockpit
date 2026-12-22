@@ -1,0 +1,489 @@
+"""The hardware panel (ESP32-P4, panel/) over its USB cable.
+
+The panel only draws, so everything it shows is worked out here: `digest` turns the bridge's
+snapshot into short, ready-to-draw values. Edit buttons.json to change the buttons on the
+Flight, Ship and Pilot pages; restart the bridge to load it, no flashing needed. Its "tools" are
+the Ship page's right-hand buttons in a mining or salvage ship.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import functools
+import json
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+
+import serial
+from serial.tools import list_ports
+
+BAUD = 921600
+CH340K = (0x1A86, 0x7522)  # the USB serial chip on the Elecrow board
+BUTTONS_FILE = Path(__file__).resolve().parent / "buttons.json"
+
+ANN_KEYS = ("pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl")
+# Game category -> (tab name, icon), in the order a pilot wants them.
+CATEGORIES = {
+    "spaceship_movement": ("Flight", "airplane-takeoff"), "spaceship_power": ("Power", "power"),
+    "spaceship_weapons": ("Weapons", "pistol"), "spaceship_general": ("Ship", "engine"),
+    "spaceship_quantum": ("Quantum", "rocket-launch"), "seat_general": ("Seat", "seat"),
+    "lights_controller": ("Lights", "car-light-high"), "spaceship_scanning": ("Scan", "magnify"),
+    "spaceship_radar": ("Radar", "radar"), "spaceship_mining": ("Mining", "pickaxe"),
+    "spaceship_salvage": ("Salvage", "recycle"), "spaceship_docking": ("Docking", "link-variant"),
+    "spaceship_target_hailing": ("Hail", "phone"), "player": ("Player", "account"),
+    "player_choice": ("Inventory", "bag-personal"), "player_input_optical_tracking": ("VR", "virtual-reality"),
+    "player_emotes": ("Emotes", "emoticon-outline"),
+}
+# Material Design Icons in the panel's font. To add one: put it here and in tools/make_fonts.sh, then flash.
+ICONS = {name: chr(int(code, 16)) for name, code in (pair.split(":") for pair in """
+airplane-landing:F05D4 airplane-takeoff:F05D5 car-light-high:F0C4C lightbulb-on:F06E8 door-open:F081C door-sliding:F181E
+lock:F033E lock-open-variant:F0FC6 radio-tower:F043B swap-horizontal:F04E1 orbit:F0018 rocket-launch:F14DE power:F0425
+engine:F01FA shield:F0498 pistol:F0703 ammunition:F0CE8 bullet:F0CF3 speedometer:F04C5 radar:F0437 heart-pulse:F05F6
+water:F058C food-apple:F025B thermometer:F050F map-marker:F034E cellphone:F011C map:F034D flashlight:F0244
+racing-helmet:F0D93 broom:F00E2 bag-personal:F0E10 flash:F0241 gauge:F029A pickaxe:F08B7 recycle:F044C
+link-variant:F0339 phone:F03F2 account:F0004 emoticon-outline:F01F2 virtual-reality:F0894 seat:F0CC3 crosshairs:F01A3
+magnify:F0349 minus:F0374 plus:F0415 chevron-triple-up:F0DBC chevron-double-down:F013C alert:F0026 cash:F0114
+clipboard-text:F014D clock-outline:F0150 weather-windy:F059D radioactive:F043C compass:F018B tune:F062E turbine:F1A82
+arrow-expand-vertical:F084F weight-lifter:F115D hand-wave:F1821 earth:F01E7 eject:F01EA exit-run:F0A48
+numeric-1-box:F03A4 numeric-2-box:F03A7 numeric-3-box:F03AA chip:F061A laser-pointer:F1484 bomb:F0691 select-group:F0F82
+arrow-left-bold:F0731 arrow-right-bold:F0734 arrow-collapse-horizontal:F084C arrow-expand-horizontal:F084E hammer:F08EA
+atom:F0768 screen-rotation:F0475 axis-arrow:F0D49
+""".split())}
+# The panel's accent colour follows the ship's maker (start of the ship's class name). Amber, red and green
+# are kept for warnings and "on".
+ACCENTS = {"ANVL": 0x3FD0E6, "RSI": 0x4DA3FF, "AEGS": 0x9C9BFF, "ORIG": 0xDDEBFF, "MISC": 0x2FE0C8, "DRAK": 0xFF8A3D,
+           "CRUS": 0x62C6FF, "ARGO": 0xE8D44D, "CNOU": 0x6FE3D0, "ESPR": 0xC77DFF, "BANU": 0xC77DFF, "XNAA": 0xC77DFF}
+DEFAULT_ACCENT = 0x3FD0E6
+SHIPS = Path(__file__).resolve().parent.parent / "assets" / "ships" / "panel"
+PIECE = 1500  # bytes of picture per message; the same number is in the panel's main.cpp
+DANGER = re.compile(r"eject|self_destruct|emergency_exit|jettison")
+OFF, GREEN, AMBER, RED = 0, 1, 2, 3
+
+
+def plain(text) -> str:
+    """The panel's fonts only have basic letters, so accents and fancy quotes are simplified."""
+    text = str(text or "")
+    for fancy, simple in (("’", "'"), ("‘", "'"), ("“", '"'), ("”", '"'),
+                          ("–", "-"), ("—", "-"), ("…", "...")):
+        text = text.replace(fancy, simple)
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+
+def tail(value, prefix: str) -> str:
+    return (value or "").replace(prefix, "").replace("_", " ").lower()
+
+
+def num(value, digits: int = 0, unit: str = "") -> str:
+    if value in (None, ""):
+        return "-"
+    return f"{round(float(value), digits) + 0.0:.{digits}f}{unit}"  # + 0.0 turns -0.0 into 0.0
+
+
+def real(value, digits: int = 3) -> float:
+    return round(float(value or 0), digits) + 0.0
+
+
+def ratio(value) -> float:
+    return real(max(0.0, min(1.0, float(value or 0))))
+
+
+def human(action: str) -> str:
+    label = re.sub(r"^(v|foip)_", "", action)
+    label = re.sub(r"^(ifcs|emote|salvage|weapon|mining)_", "", label)
+    label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", label).replace("_", " ").lower()
+    for short, full in (("flightready", "flight ready"), ("qdrive", "quantum drive"), ("doorlocks", "door locks"),
+                        ("portlocks", "port locks"), ("viewownplayer", "view own player"), ("atease", "at ease"),
+                        ("cyclechannel", "cycle channel"), ("pc pit inventory", "inventory"), ("mobiglas", "mobiGlas"),
+                        ("scanning trigger scan", "scan"), ("consumable", "consumable ")):
+        label = label.replace(short, full)
+    label = label.replace("gsafe", "G-safe").replace("gforce", "G-force").replace("gmeter", "G-meter")
+    label = re.sub(r"\b(atc|hud|hmd|esp|vtol|pip|ui|scm|nav)\b", lambda m: m.group(0).upper(), label)
+    return label if label.startswith("mobiGlas") else label[:1].upper() + label[1:]
+
+
+def flags(action: dict) -> int:
+    name = action.get("action_name", "")
+    return (1 if action.get("holdable") else 0) | (2 if DANGER.search(name) else 0)
+
+
+def load_buttons() -> dict:
+    return json.loads(BUTTONS_FILE.read_text(encoding="utf-8"))
+
+
+def deployed(state) -> int:
+    word = tail(state, "VEHICLE_COMPONENT_DEPLOYMENT_STATE_")
+    return GREEN if word == "deployed" else AMBER if word in ("deploying", "retracting") else OFF
+
+
+def pick_tools(snap: dict, buttons: dict, session: dict) -> list[dict]:
+    """The Ship page's tool buttons: mining or salvage ones in a ship made for it, none in a fighter.
+
+    The game also says when you are in mining or salvage mode, so a ship missing from the lists in
+    buttons.json still gets its buttons the first time you use that mode in it. Out of a ship, the
+    page keeps what it had.
+    """
+    st = snap["state"]
+    ship = (((st.get("vehicle") or {}).get("state") or {}).get("class_name") or "").lower()
+    if not ship:
+        return session.get("tools", [])
+    groups = buttons.get("tools") or {}
+    mode = tail(((st.get("actor") or {}).get("state") or {}).get("operator_mode"), "ACTOR_OPERATOR_MODE_")
+    used = session.setdefault("jobs", {})
+    if mode in groups:
+        used[ship] = mode
+    known = {ship, find_ship(ship)}
+    jobs = [job for job, group in groups.items() if known & set(group["ships"])]
+    job = used.get(ship) or (jobs[0] if jobs else None)
+    rows = groups[job]["buttons"] if job else []
+    others = [j for j in jobs if j != job]
+    if job and others:  # a ship that does both: the last button changes to the other job
+        rows = rows[:-1] + [groups[others[0]]["buttons"][0]]
+    session["tools"] = rows
+    return rows
+
+
+def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[dict] = ()) -> dict:
+    """Everything the panel draws. `session` remembers the first aUEC balance seen."""
+    st = snap["state"]
+    veh = (st.get("vehicle") or {}).get("state") or {}
+    flight = veh.get("flight") or {}
+    ins, settings, fstate = (flight.get(k) or {} for k in ("instruments", "settings", "state"))
+    actor = st.get("actor") or {}
+    astate, vit, env = (actor.get(k) or {} for k in ("state", "vitals", "environment"))
+    weapons = st.get("weapons") or {}
+    status = snap["link"]["status"]
+    live = status == "live"
+
+    # top bar
+    out = {"t": "s", "ln": "demo" if snap["mock"] else "live" if live else "no game",
+           "lc": 2 if live else 1 if status == "connecting" else 0,
+           "v": int(bool(veh)), "a": int(bool(actor))}
+    on_foot = tail(astate.get("locomotion"), "ACTOR_LOCOMOTION_STATE_").capitalize()
+    out["sh"] = plain(veh.get("name")) or (on_foot if actor else "At the menu" if live else "Game not running")
+    out["mk"] = plain(veh.get("manufacturer"))
+    out["ac"] = ACCENTS.get((veh.get("class_name") or "").split("_")[0], DEFAULT_ACCENT)
+    loc = astate.get("location") or {}
+    places = [plain(p.get("display_name")) for p in loc.get("hierarchy") or [] if p.get("display_name")]
+    out["lo"] = places[-1] if places else ""
+    out["lp"] = " > ".join(places[:-1]) + (" - armistice" if loc.get("armistice_zone") else "")
+    if astate.get("uec_balance") is not None:
+        uec = int(astate["uec_balance"])
+        start = session.setdefault("uec", uec) if session is not None else uec
+        out["ue"], out["un"] = f"{uec:,}", uec
+        out["ud"] = f"{uec - start:+,}" if uec != start else "no change yet"
+
+    # flight
+    mode = tail((veh.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_")
+    out["mm"] = {"scm": "SCM", "navigation": "NAV"}.get(mode, mode[:7].upper() or "-")
+    boost = ins.get("boost") or {}
+    out["sp"], out["br"], out["bx"] = real(ins.get("speed"), 1), ratio(boost.get("reserves")), int(bool(boost.get("engaged")))
+    out["hd"], out["vs"] = real(ins.get("heading"), 1), real(ins.get("vertical_speed_indicator"), 1)
+    # Altitude above sea level is only sent near a planet; otherwise show the radar's height above ground.
+    radar = ins.get("altitude") is None
+    out["al"], out["ar"] = real(ins.get("radar_altitude") if radar else ins["altitude"], 1), int(radar and bool(veh))
+    g = ins.get("g_meter") or {}
+    out["g"], out["gp"] = real(g.get("current"), 2), real(g.get("max"), 2)
+    for key, name in (("h2", "hydrogen_fuel"), ("qf", "quantum_fuel")):
+        if ins.get(name) is not None:  # no quantum drive fitted: the panel shows an empty tank
+            out[key] = ratio(ins[name])
+    qt = veh.get("quantum_travel") or {}
+    out["qs"] = tail(qt.get("state"), "QUANTUM_TRAVEL_STATE_")
+    out["qd"] = plain((qt.get("destination") or {}).get("display_name")) or "No destination"
+    out["sl"], out["cl"] = ratio(qt.get("spool_ratio")), ratio(qt.get("calibration_ratio"))
+    if qt.get("eta_seconds") is not None:
+        minutes, seconds = divmod(round(qt["eta_seconds"]), 60)
+        out["qe"] = f"{minutes}:{seconds:02d}"
+
+    # ship
+    def annunciator(key):
+        word = tail((veh.get("annunciators") or {}).get(key), "ANNUNCIATOR_STATE_")
+        level = (GREEN if word == "nominal" else AMBER if word.startswith("minor") else
+                 RED if word.startswith("major") else OFF)
+        return level + (4 if word.endswith("flashing") else 0)
+
+    power, doors = veh.get("power") or {}, veh.get("doors") or {}
+    is_open = tail(doors.get("open_state"), "DOOR_OPEN_STATE_") == "opened"
+    is_locked = tail(doors.get("lock_state"), "DOOR_LOCK_STATE_") == "locked"
+    guns = weapons.get("weapons") or []
+    ready = sum(bool(w.get("ready_to_fire")) for w in guns)
+    gear, vtol = deployed(fstate.get("gear")), deployed(fstate.get("vtol"))
+    lights = int(bool(veh.get("lights_enabled")))
+    out["an"] = [annunciator(k) for k in ANN_KEYS]
+    out["sf"] = [ratio(f) for f in ((veh.get("shields") or {}).get("faces") or [])[:6]]
+    out["hu"] = ratio(veh.get("health"))
+    out["gu"] = f"{ready}/{len(guns)}" if guns else "-"
+    for c in weapons.get("countermeasures") or []:
+        key = {"decoy": "cd", "noise": "cn"}.get(tail(c.get("type"), "COUNTERMEASURE_TYPE_"))
+        if key:
+            out[key] = str(c.get("amount", 0))
+    # Parts of the ship drawing: engines, lights, guns (0 off, 1 powered, 2 ready to fire), doors, gear.
+    out["sx"] = [int(bool(power.get("engines"))), lights, 2 if ready else int(any(w.get("is_powered") for w in guns)),
+                 int(is_open), gear]
+
+    # pilot
+    def gauge(key):
+        v = vit.get(key) or {}
+        cur, top = float(v.get("current") or 0), float(v.get("max") or 0)
+        # Oxygen comes as 0..1, the rest as 0..100.
+        return [ratio(cur / top), f"{100 * cur / top:.0f}" if top <= 1 else f"{cur:.0f}"] if top else [0, "-"]
+
+    out["pn"] = plain(astate.get("player_name")) or "PILOT"
+    out["hr"] = real(vit.get("heart_rate"), 1)
+    out["hp"], out["o2"], out["fo"], out["dr"] = (gauge(k) for k in ("health", "oxygen", "hunger", "thirst"))
+    contract = (astate.get("tracked_contract") or {}).get("details") or {}
+    if contract.get("title"):
+        done, total = int(contract.get("objectives_completed") or 0), int(contract.get("objectives_total") or 0)
+        out["ct"], out["cp"] = plain(contract["title"]), [done, total]
+        out["co"] = plain((contract.get("current_objective") or {}).get("text"))
+        out["cg"] = f"{plain(contract.get('giver_name'))}   {done} of {total} objectives done".strip()
+        if contract.get("ends_at_unix_ms"):
+            out["ce"] = max(0, round(int(contract["ends_at_unix_ms"]) / 1000 - time.time()))
+    if actor:
+        temp, rad = env.get("external_temperature"), float(env.get("ambient_radiation_rate") or 0)
+        crime, air = int(astate.get("crime_stat") or 0), bool(env.get("breathable_atmosphere"))
+        cold_or_hot = temp is not None and not -20 <= float(temp) <= 45
+        out["en"] = [["OUTSIDE", num(temp, 0, "\u00b0C"), AMBER if cold_or_hot else OFF],
+                     ["AIR", "OK" if air else "NONE", GREEN if air else AMBER],
+                     ["PRESSURE", num(vit.get("pressure"), 2), OFF],
+                     ["GRAVITY", num(vit.get("gravity"), 2, " g"), OFF],
+                     ["RADIATION", num(rad, 1), RED if rad > 1 else OFF],
+                     ["CRIMESTAT", str(crime), RED if crime >= 3 else AMBER if crime else OFF]]
+    out["ev"] = [time.strftime("%H:%M:%S   ", time.localtime(e["t"] / 1000)) + tail(e["type"], "ACTOR_")
+                 for e in snap["events"][:5]]
+
+    # button lights
+    def on(key):
+        s = settings.get(key) or {}
+        return int(bool(s.get("enabled") and s.get("active")))
+
+    job = tail(astate.get("operator_mode"), "ACTOR_OPERATOR_MODE_")
+    lamps = {
+        "mining": int(job == "mining"), "salvaging": int(job == "salvage"), "scanning": int(job == "scanning"),
+        "flying": int(job in ("flight", "combat")),
+        "gear": gear, "vtol": vtol, "lights": lights, "doors": AMBER if is_open else OFF, "doors_open": int(is_open),
+        "locks": int(is_locked), "nav": int(mode == "navigation"),
+        "quantum": AMBER if out["qs"] == "aligning" else int(out["qs"] == "traveling"),
+        "power": int(bool(power.get("powerplants"))), "engines": int(bool(power.get("engines"))),
+        "shields": int(bool(power.get("shield_generators"))), "weapons": int(bool(power.get("weapons"))),
+        "gsafe": on("ifcs_g_safe"), "limiter": on("ifcs_speed_limiter"), "esp": on("ifcs_esp"),
+        "gravcomp": on("ifcs_gravity_compensation"), "coupled": on("ifcs_coupled"), "cruise": on("ifcs_cruise_mode"),
+        "proximity": on("ifcs_proximity_assist"), "stability": on("ifcs_stability"),
+    } if veh else {}
+    out["ql"] = [lamps.get(b.get("lamp"), 0) for b in buttons["flight"]]
+    out["wl"] = [lamps.get(b.get("lamp"), 0) for b in buttons["ship"]]
+    out["tl"] = [lamps.get(b.get("lamp"), 0) for b in tools]
+    return out
+
+
+def find_ship(class_name: str) -> str:
+    """The picture for the game's ship name. Variants share one: drak_cutlass_black_pirate -> drak_cutlass_black."""
+    index = ship_index()
+    words = class_name.lower().split("_")
+    if class_name.lower() in index:
+        return class_name.lower()
+    best, score = "generic", 0.0
+    for name in index:
+        theirs = name.split("_")
+        if len(words) < 2 or theirs[:2] != words[:2]:  # same maker and same model
+            continue
+        same = len(set(words) & set(theirs))
+        rank = same - 0.1 * len(set(theirs) - set(words)) + 0.001
+        if rank > score:
+            best, score = name, rank
+    return best
+
+
+@functools.lru_cache(maxsize=1)
+def ship_index() -> dict[str, list]:
+    try:
+        return json.loads((SHIPS / "index.json").read_text())
+    except (OSError, ValueError):
+        return {}  # pictures not made yet: see tools/get_ships.py
+
+
+def ship_messages(name: str, pieces: list[int] | None = None) -> list[dict]:
+    """The packed picture in numbered pieces: all of them, or just the ones the panel says it missed."""
+    try:
+        data = (SHIPS / f"{name}.z").read_bytes()
+    except OSError:
+        return []
+    count = -(-len(data) // PIECE)
+    return ([] if pieces else [{"t": "i0", "n": len(data)}]) + [
+        {"t": "i", "k": k, "d": base64.b64encode(data[k * PIECE:(k + 1) * PIECE]).decode()} for k in pieces or range(count)
+    ] + [{"t": "i1", "n": len(data), "b": ship_index().get(name, [])}]
+
+
+def button_messages(pages: dict[str, list[dict]], actions: list[dict]) -> list[dict]:
+    known = {a["action_name"]: a for a in actions}
+    return [{"t": "q", "p": page[0], "l": [[b["action"], b["label"],
+                                            flags(known.get(b["action"], {"action_name": b["action"]})),
+                                            ICONS.get(b.get("icon"), "")] for b in rows]}
+            for page, rows in pages.items()]
+
+
+def action_messages(actions: list[dict]) -> list[dict]:
+    """The button list, one message per 30 buttons so no line gets too long for the panel."""
+    order = list(CATEGORIES)
+    groups: dict[str, list] = {}
+    for a in actions:
+        groups.setdefault(a.get("category") or "other", []).append(a)
+    out = [{"t": "a0"}]
+    for cat in sorted(groups, key=lambda c: order.index(c) if c in order else 99):
+        name, icon = CATEGORIES.get(cat) or (cat.removeprefix("spaceship_").replace("_", " ").capitalize(), "tune")
+        rows = [[a["action_name"], human(a["action_name"]), flags(a)] for a in groups[cat]]
+        out += [{"t": "a", "c": name, "i": ICONS[icon], "l": rows[i:i + 30]} for i in range(0, len(rows), 30)]
+    return out + [{"t": "a1"}]
+
+
+def find_port() -> str | None:
+    for p in list_ports.comports():
+        if (p.vid, p.pid) == CH340K:
+            return p.device
+    return None
+
+
+def open_port(name: str) -> serial.Serial:
+    """Open without touching DTR/RTS: on this board they are the reset and boot buttons."""
+    port = serial.Serial()
+    port.port, port.baudrate, port.timeout, port.write_timeout = name, BAUD, 0.2, 2
+    port.dtr = port.rts = False
+    port.open()
+    return port
+
+
+class SerialPanel:
+    """Feeds one panel and passes its button presses to the game."""
+
+    def __init__(self, hub, port: str, rate: float):
+        self.hub, self.want, self.rate = hub, port, rate
+        self.buttons, self.session = load_buttons(), {}
+        self.port: serial.Serial | None = None
+        self.ready = self.reading = False
+        self.sent_actions: list | None = None
+        self.sent_tools: list | None = None
+        self.sent_ship: str | None = None
+        self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
+        self.lock = threading.Lock()  # pyserial breaks if two threads write at once
+
+    def write(self, *messages: dict) -> None:
+        data = b"".join(json.dumps(m, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+                        for m in messages)
+        with self.lock:
+            self.port.write(data)
+
+    def reader(self, port: serial.Serial, loop, lines: asyncio.Queue) -> None:
+        buf = b""
+        try:
+            while self.reading:
+                buf += port.read(port.in_waiting or 1)
+                *done, buf = buf.split(b"\n")
+                for line in done:
+                    if line.startswith(b">{"):
+                        loop.call_soon_threadsafe(lines.put_nowait, line[1:])
+        except (serial.SerialException, OSError, TypeError, AttributeError):
+            pass
+        if self.reading:
+            loop.call_soon_threadsafe(lines.put_nowait, None)  # the cable was pulled
+
+    async def on_line(self, raw: bytes) -> None:
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            return
+        if msg.get("t") == "hello" and msg.get("dev") == "sc-panel":
+            print(f"[panel] {self.port.port}: firmware {msg.get('fw')}, touch "
+                  f"{'ok' if msg.get('touch') else 'NOT FOUND'} {msg.get('err') or ''}".rstrip(), flush=True)
+            self.ready, self.sent_actions, self.sent_tools, self.sent_ship = True, None, None, None  # fresh boot: send everything again
+        elif msg.get("t") == "ship":
+            self.ship_due = 0.0
+            if not msg.get("ok"):
+                miss = [int(k) for k in msg.get("miss") or []]
+                print(f"[panel] resending {len(miss) or 'all'} pieces of the ship picture", flush=True)
+                self.ship_due = time.time() + 5
+                await asyncio.to_thread(self.write, *ship_messages(self.sent_ship or "generic", miss))
+        elif msg.get("t") == "perf":
+            print(f"[panel] {msg['fps']} frames/s, {msg['draw_ms']} ms to draw each, {msg['heap']} bytes free", flush=True)
+        elif msg.get("t") == "press" and self.ready:
+            name = str(msg.get("a", ""))
+            result = await self.hub.trigger(name, msg.get("h") or None)
+            ok = result["status"] == "OK"
+            print(f"[panel] {name} -> {result['status']}", flush=True)
+            text = human(name) if ok else f"{human(name)}: {result['status'].replace('_', ' ').lower()}"
+            await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)})
+
+    async def feed(self) -> None:
+        asked = 0.0
+        while True:
+            await asyncio.sleep(1 / self.rate)
+            if not self.ready:
+                if time.time() - asked > 1:
+                    asked = time.time()
+                    await asyncio.to_thread(self.write, {"t": "hi"})
+                continue
+            if self.sent_actions is not self.hub.actions:
+                self.sent_actions = self.hub.actions
+                self.sent_tools = None  # they carry each action's flags too
+                pages = {name: self.buttons[name] for name in ("flight", "ship", "pilot")}
+                await asyncio.to_thread(self.write, *button_messages(pages, self.sent_actions),
+                                        *action_messages(self.sent_actions))
+            if self.hub.notes:
+                await asyncio.to_thread(self.write, {"t": "r", "ok": True, "m": plain(self.hub.notes.popleft())})
+            snap = self.hub.snapshot()
+            tools = pick_tools(snap, self.buttons, self.session)
+            if tools != self.sent_tools:
+                self.sent_tools = tools
+                await asyncio.to_thread(self.write, *button_messages({"tools": tools}, self.sent_actions))
+            await asyncio.to_thread(self.write, digest(snap, self.buttons, self.session, tools))
+            flying = ((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or ""
+            ship = find_ship(flying) if flying else self.sent_ship or "generic"
+            if ship != self.sent_ship or (self.ship_due and time.time() > self.ship_due):
+                self.sent_ship, self.ship_due = ship, time.time() + 5  # under a second, only when you change ships
+                await asyncio.to_thread(self.write, *ship_messages(ship))
+                print(f"[panel] ship picture: {ship}" + (f" (no picture for {flying})" if flying and ship == "generic" else ""),
+                      flush=True)
+
+    async def run(self) -> None:
+        said = ""
+        while True:
+            name = find_port() if self.want == "auto" else self.want
+            try:
+                if not name:
+                    raise serial.SerialException("not plugged in")
+                self.port = open_port(name)
+            except serial.SerialException as err:
+                if str(err) != said:
+                    said = str(err)
+                    print(f"[panel] waiting: {said}", flush=True)
+                await asyncio.sleep(2)
+                continue
+            said, self.ready = "", False
+            self.port.write(b"\n")  # ends any half-sent line from last time
+            lines: asyncio.Queue = asyncio.Queue()
+            reading = threading.Thread(target=self.reader, args=(self.port, asyncio.get_running_loop(), lines), daemon=True)
+            self.reading = True
+            reading.start()
+            feeder = asyncio.create_task(self.feed())
+            try:
+                while True:
+                    getter = asyncio.create_task(lines.get())
+                    done, _ = await asyncio.wait({getter, feeder}, return_when=asyncio.FIRST_COMPLETED)
+                    if feeder in done:
+                        getter.cancel()
+                        feeder.result()
+                    if (line := getter.result()) is None:
+                        break
+                    await self.on_line(line)
+            except (serial.SerialException, OSError) as err:
+                print(f"[panel] {err}", flush=True)
+            finally:
+                feeder.cancel()
+                self.reading = False
+                reading.join(2)  # closing the port while a read is under way crashes Python
+                with self.lock:
+                    self.port.close()
+            print("[panel] unplugged", flush=True)
+            await asyncio.sleep(1)

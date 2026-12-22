@@ -1,0 +1,11 @@
+# The bridge
+aiohttp>=3.9
+grpcio>=1.70
+grpcio-tools>=1.70
+protobuf>=5.29
+pyserial>=3.5
+# Making the ship pictures
+numpy>=1.26
+pillow>=10
+# Flashing the panel
+esptool>=5.0
