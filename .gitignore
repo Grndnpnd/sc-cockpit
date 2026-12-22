@@ -20,3 +20,6 @@ case/source/export/
 case/source/renders/
 .vs/
 .vscode/
+
+# Demo video (made on this PC)
+demo/

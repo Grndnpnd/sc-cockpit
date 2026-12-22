@@ -17,5 +17,5 @@ The game's telemetry schema and the FleetYards ship pictures aren't included her
 the game and from FleetYards.
 
 This is an unofficial fan project, not affiliated with, or endorsed by, Cloud Imperium. Star Citizen®, Roberts Space
-Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. The ships shown in the screenshots
+Industries® and Cloud Imperium® are registered trademarks of Cloud Imperium Rights LLC. The ships shown in the screenshots and the demo video
 are Cloud Imperium's designs.
