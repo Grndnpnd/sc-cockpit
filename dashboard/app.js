@@ -152,7 +152,7 @@ function render(msg) {
   // flight
   $("speed").textContent = num(ins.speed);
   $("alt").textContent = ins.altitude !== undefined ? num(ins.altitude) + " m" : "—";
-  $("ralt").textContent = num(ins.radar_altitude) + " m";
+  $("ralt").textContent = ins.radar_altitude > 1e30 ? "in space" : num(ins.radar_altitude) + " m";
   $("vsi").textContent = num(ins.vertical_speed_indicator, 1);
   $("hdg").textContent = num(ins.heading) + "°";
   const g = ins.g_meter || {};

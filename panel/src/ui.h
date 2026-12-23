@@ -16,4 +16,4 @@ void uiOffline(const char *why);                               // no data from t
 static const int SHIP_SIZE = 472, SHIP_BYTES = SHIP_SIZE * SHIP_SIZE * 3;
 uint8_t *uiShipBuffer();                                       // unpack the layers here, then call uiShip
 void uiShip(bool ok, JsonArrayConst flames);                   // flames: [[x, y, w, h], ...] boxes that flicker
-void uiPage(int page);                                         // 0 flight, 1 ship, 2 pilot, 3 all
+void uiPage(int page);                                         // 0 flight, 1 ship, 2 pilot, 3 all, 4 combat or turret, 5 mining, salvage or scan

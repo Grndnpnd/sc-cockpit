@@ -14,7 +14,7 @@
 #include "board.h"
 #include "ui.h"
 
-static const char *VERSION = "0.3.0";
+static const char *VERSION = "0.4.2";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const int BRIGHT = 85, DIMMED = 12;
 

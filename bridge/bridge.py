@@ -38,6 +38,7 @@ try:
 except ModuleNotFoundError:
     sys.exit("The game's telemetry schema is missing. Run setup.ps1, or tools\\update_proto.py.")
 import game_files  # noqa: E402
+from helmet import HelmetLog  # noqa: E402
 from live_check import LiveCheck  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,6 +100,8 @@ class Hub:
         self.mock_toggles: dict = {}
         self.notes: deque = deque(maxlen=10)  # short messages for the panel
         self.check: LiveCheck | None = None
+        self.helmet = HelmetLog(None)
+        self.contract: tuple[int, dict] | None = None  # (revision, details) as last sent
 
     # -- game side -------------------------------------------------------
     def set_link(self, status: str, detail: str = "") -> None:
@@ -121,15 +124,41 @@ class Hub:
                 self.seen[section] = now
             else:
                 self.state[section] = None
+        self.keep_contract()
         if frame.HasField("events"):
             for event in frame.events.events:
                 name = pb.GameEvent.GameEventType.Name(event.type)
+                if name.endswith("ACTOR_DEAD"):
+                    self.helmet.died()
                 self.events.appendleft(
                     {"t": int(now * 1000), "type": name.removeprefix("GAME_EVENT_TYPE_")}
                 )
         if self.check:
             self.check.frame(self.state, frame)
+        self.name_ship()
         self.dirty = True
+
+    def keep_contract(self) -> None:
+        """The one exception to full snapshots (seen live 12-22): the tracked contract's details come
+        only in the frame where its revision changes. Later frames carry just the revision, so put the
+        details back while it stays the same."""
+        if (self.state["game"] or {}).get("state") == "GAME_STATE_FRONT_END":
+            self.contract = None
+        contract = ((self.state["actor"] or {}).get("state") or {}).get("tracked_contract")
+        if not contract:
+            return
+        revision = contract.get("revision", 0)
+        if contract.get("details"):
+            self.contract = (revision, contract["details"])
+        elif self.contract and self.contract[0] == revision:
+            contract["details"] = self.contract[1]
+
+    def name_ship(self) -> None:
+        """A ship newer than the player's language file arrives as "@vehicle_Name...": use its class name
+        (RSI_Constellation_Mk5_Centaurus -> Constellation Mk5 Centaurus)."""
+        ship = (self.state["vehicle"] or {}).get("state") or {}
+        if str(ship.get("name", "")).startswith("@") and "_" in ship.get("class_name", ""):
+            ship["name"] = ship["class_name"].split("_", 1)[1].replace("_", " ")
 
     def set_actions(self, actions: list[dict], error: str = "") -> None:
         self.actions = sorted(
@@ -150,7 +179,15 @@ class Hub:
             "server_time": time.time(),
             "state": self.state,
             "events": list(self.events)[:20],
+            "helmet": self.helmet_state(),
         }
+
+    def helmet_state(self) -> str:
+        """"on", "off", or "" when not sure or not in the game."""
+        me = ((self.state["actor"] or {}).get("state") or {}).get("player_name", "")
+        if (self.state["game"] or {}).get("state") != "GAME_STATE_IN_GAME" or not me:
+            return ""
+        return "on" if self.mock else self.helmet.state(me)
 
     def broadcast_now(self, payload: dict) -> None:
         text = json.dumps(payload, separators=(",", ":"))
@@ -218,6 +255,7 @@ async def game_loop(hub: Hub, address: str, profile: str) -> None:
                 async for frame in stream:
                     if first:
                         first = False
+                        hub.contract = None
                         hub.set_link("live", address)
                         asyncio.ensure_future(refresh_actions(hub))
                     hub.apply(frame)
@@ -239,6 +277,13 @@ async def game_loop(hub: Hub, address: str, profile: str) -> None:
             hub.set_link("error", repr(err))
         hub.stub = None
         await asyncio.sleep(2)
+
+
+async def helmet_loop(hub: Hub) -> None:
+    while True:
+        if await asyncio.to_thread(hub.helmet.poll):
+            hub.dirty = True
+        await asyncio.sleep(0.4)
 
 
 async def broadcast_loop(hub: Hub, rate: float) -> None:
@@ -296,6 +341,8 @@ def mock_trigger(hub: Hub, name: str, hold_ms: int | None) -> dict:
         t[key] = value
     elif name in MOCK_MODES:
         t["mode"] = MOCK_MODES[name]
+    elif name == "v_operator_mode_cycle_forward":
+        t["mode"] = MOCK_CYCLE.get(t.get("mode"), pb.ACTOR_OPERATOR_MODE_COMBAT)
     elif name == "v_master_mode_cycle":
         t["nav"] = not t.get("nav", False)
     return {"status": "OK", "message": f"(mock) {name} hold_ms={hold_ms or 0}"}
@@ -308,6 +355,9 @@ MOCK_SHIPS = [("Asgard", "ANVL_Asgard", "Anvil Aerospace"), ("Prospector", "MISC
               ("Carrack", "ANVL_Carrack", "Anvil Aerospace")]
 MOCK_MODES = {"v_set_mining_mode": pb.ACTOR_OPERATOR_MODE_MINING, "v_set_salvage_mode": pb.ACTOR_OPERATOR_MODE_SALVAGE,
               "v_set_scan_mode": pb.ACTOR_OPERATOR_MODE_SCANNING, "v_set_flight_mode": pb.ACTOR_OPERATOR_MODE_FLIGHT}
+
+MOCK_CYCLE = {pb.ACTOR_OPERATOR_MODE_COMBAT: pb.ACTOR_OPERATOR_MODE_MISSILE,
+              pb.ACTOR_OPERATOR_MODE_MISSILE: pb.ACTOR_OPERATOR_MODE_SCANNING}
 
 
 async def mock_loop(hub: Hub) -> None:
@@ -605,7 +655,9 @@ async def main() -> None:
               flush=True)
 
     source = mock_loop(hub) if args.mock else game_loop(hub, args.game, args.profile or game_files.profile())
-    jobs = [source, broadcast_loop(hub, args.rate)]
+    if not args.mock and game_files.live_folder():
+        hub.helmet = HelmetLog(game_files.live_folder() / "Game.log")
+    jobs = [source, broadcast_loop(hub, args.rate), helmet_loop(hub)]
     if args.panel != "off":
         from serial_panel import SerialPanel
 

@@ -16,13 +16,32 @@ flight data, inside a render of the case: see [what has been tested](#what-has-b
 | ![Flight page](docs/img/screen-flight.png) | ![Ship page](docs/img/screen-ship.png) |
 | **Ship, in a mining ship** | **Pilot** |
 | ![Mining buttons](docs/img/screen-ship-mining.png) | ![Pilot page](docs/img/screen-pilot.png) |
+| **Combat, with missiles up** | **Scan** |
+| ![Combat tab](docs/img/screen-combat.png) | ![Scan tab](docs/img/screen-scan.png) |
 
-- **Flight:** speed, heading, altitude and G graphs, fuel, warning lights, 16 buttons, and a slider to engage quantum.
+The pictures and the video use made-up flight data. The video is from before the Combat, Turret, Mining, Salvage and Scan
+tabs were added.
+
+**The tabs follow what you are doing.** They come and go with your seat and the ship's mode, so you only see what you can use:
+
+- **Flight:** speed, heading, altitude and G graphs, fuel, warning lights, 16 buttons, a slider to engage quantum, and
+  buttons to switch between SCM and NAV and to step through guns, missiles and scan. In space it says IN SPACE instead of
+  an altitude.
+- **Combat:** opens when you go to missiles, fire or get hit. Your shields, hull, guns and countermeasures, with the weapon
+  settings.
+- **Turret:** takes Combat's place in a gunner's seat, with that turret's guns and the buttons to enter remote turrets.
+- **Mining, Salvage, Scan:** open when the ship goes into that mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
   Mining and salvage ships get their own set of buttons.
-- **Pilot:** heartbeat, vitals, current contract and aUEC earned this session.
-- **All:** every action the game lets other programs press (191 in LIVE 5.0).
-- Eject, self-destruct, emergency exit and jettison always need a second tap.
+- **Pilot:** heartbeat, vitals, whether your helmet is on, current contract and aUEC earned this session.
+- **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that can't work where you
+  are.
+- **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
+- **A second tap** is always needed for eject, self-destruct, emergency exit and jettison, and for the power and engine
+  switches on the Flight, Ship and Combat pages.
+
+The game doesn't share anything about your target, your missiles (type or number) or what a scan finds, so the panel can't
+show those.
 
 ## What you need
 
@@ -61,8 +80,8 @@ After a game patch, run `setup.ps1` again.
 
 ## Change the buttons
 
-The buttons on the Flight, Ship and Pilot pages are in `bridge/buttons.json`: the game's action name, a label, an icon and
-an optional light. Edit it and restart the bridge; there is nothing to flash. The icon names are listed in
+The buttons on every page but All are in `bridge/buttons.json`: the game's action name, a label, an icon and an optional
+light. Add `"confirm": true` to ask for a second tap. Edit it and restart the bridge; there is nothing to flash. The icon names are listed in
 `bridge/serial_panel.py`, and the action names in `bridge/actions_live.json`.
 
 ## What has been tested
@@ -70,8 +89,10 @@ an optional light. Edit it and restart the bridge; there is nothing to flash. Th
 | | |
 |---|---|
 | Panel, touch and buttons | On the real panel, with made-up game data |
-| Reading the game, and pressing a button in it | In LIVE 5.0.205, from a pilot seat |
-| This version of the screens during real play | **Not yet** |
+| Flying with it: Flight, Ship and Pilot pages, SCM and NAV, a quantum jump, landing gear, VTOL, doors, missile and scan modes, the helmet light | In LIVE 5.0.205, one evening in a Constellation Centaurus |
+| Combat opening by itself when you fire or get hit, the Turret tab, the corner button | **Not in the game yet.** Only with made-up data and recorded flights |
+| Mining and salvage ships, ground vehicles, docking, eject | **Not in the game yet** |
+| Door locks | The buttons are accepted, but the game kept reporting the doors as unlocked |
 | The case | **Not printed yet.** Checked on the computer against the panel maker's 3D model |
 
 If you get there first, please open an issue and say how it went.
@@ -80,8 +101,9 @@ If you get there first, please open an issue and say how it went.
 
 Everything stays on your PC: the panel is on a USB cable, and the bridge only listens to your own computer unless you
 start it with `--host`. The game protects telemetry with a passphrase; the bridge reads it from your game profile and
-never shows, stores or sends it anywhere except to the game. While connected, the bridge keeps a record of the values it
-has seen in `captures/live-check/`. That can include your player name, so look before you share it.
+never shows, stores or sends it anywhere except to the game. To know whether your helmet is on, the bridge also reads
+the game's own log file, `Game.log`, because telemetry doesn't say. While connected, the bridge keeps a record of the
+values it has seen in `captures/live-check/`. That can include your player name, so look before you share it.
 
 ## More
 

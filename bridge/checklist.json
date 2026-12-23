@@ -6,9 +6,7 @@
   "see": "",
   "tell": "",
   "needs": [
-   "game.debug.fps>0",
-   "game.debug.network.ping_ms",
-   "game.debug.server.fps"
+   "game.debug.fps>0"
   ],
   "extra": [
    "game.debug.frame_time_ms",
@@ -36,7 +34,9 @@
   "tell": "",
   "needs": [
    "game.state=LOADING",
-   "game.state=IN_GAME"
+   "game.state=IN_GAME",
+   "game.debug.network.ping_ms",
+   "game.debug.server.fps"
   ],
   "extra": [
    "event:ACTOR_SPAWN"
@@ -109,10 +109,10 @@
   "see": "aUEC drops, and the change shows on the money graph",
   "tell": "",
   "needs": [
-   "actor.state.uec_balance~",
-   "actor.vitals.intoxication_level>0"
+   "actor.state.uec_balance~"
   ],
   "extra": [
+   "actor.vitals.intoxication_level>0",
    "actor.vitals.hunger.current~",
    "actor.vitals.thirst.current~"
   ]
@@ -171,10 +171,11 @@
    "press:v_toggle_all_doorlocks",
    "vehicle.state.lights_enabled=true",
    "vehicle.state.doors.open_state=CLOSED",
-   "vehicle.state.doors.open_state=OPENED",
-   "vehicle.state.doors.lock_state=LOCKED"
+   "vehicle.state.doors.open_state=OPENED"
   ],
-  "extra": []
+  "extra": [
+   "vehicle.state.doors.lock_state=LOCKED"
+  ]
  },
  {
   "id": 11,
@@ -323,7 +324,6 @@
   "tell": "",
   "needs": [
    "press:v_toggle_qdrive_engagement",
-   "vehicle.state.quantum_travel.state=ALIGNING",
    "vehicle.state.quantum_travel.state=TRAVELING",
    "vehicle.state.quantum_travel.destination.display_name",
    "vehicle.state.quantum_travel.spool_ratio>0.9",
@@ -332,6 +332,7 @@
    "vehicle.state.quantum_travel.remaining_distance_m"
   ],
   "extra": [
+   "vehicle.state.quantum_travel.state=ALIGNING",
    "vehicle.state.quantum_travel.state=IDLE",
    "vehicle.state.quantum_travel.state=COOLDOWN",
    "vehicle.state.flight.instruments.quantum_fuel<0.99",
@@ -583,16 +584,16 @@
  {
   "id": 36,
   "part": "Last, because they cost you something",
-  "do": "Die normally: a fall, a fight or bleeding out, not backspace. Wait to be downed first",
+  "do": "Die normally: a fall, a fight or bleeding out, not backspace",
   "see": "Events list on Pilot shows it",
   "tell": "",
   "needs": [
-   "event:ACTOR_DOWNED",
    "event:ACTOR_DEAD",
    "actor.vitals.health.current<90"
   ],
   "extra": [
-   "event:ACTOR_RESPAWN"
+   "event:ACTOR_RESPAWN",
+   "event:ACTOR_DOWNED"
   ]
  },
  {

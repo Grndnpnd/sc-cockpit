@@ -3,6 +3,7 @@
     python tools/panel_shot.py out.png                   # screenshot
     python tools/panel_shot.py out.png --mock 6          # run fake game data for 6 s first
     python tools/panel_shot.py out.png --mock 4 --tap 966,24 --tap 80,120
+    python tools/panel_shot.py out.png --mock 4 --mode missile   # combat, missile, scanning, mining or salvage
 """
 import argparse
 import asyncio
@@ -59,8 +60,9 @@ async def main():
     ap.add_argument("--port", default=None)
     ap.add_argument("--mock", type=float, default=0)
     ap.add_argument("--tap", action="append", default=[], help="x,y to tap, or x,y,x2,y2,ms to drag")
-    ap.add_argument("--page", type=int, help="0 flight, 1 ship, 2 pilot, 3 all")
+    ap.add_argument("--page", type=int, help="0 flight, 1 ship, 2 pilot, 3 all, 4 combat or turret, 5 mining, salvage or scan")
     ap.add_argument("--ship", help="fly this one in the demo, by the game's name for it: DRAK_Vulture")
+    ap.add_argument("--mode", help="put the made-up ship in this mode; its tab opens by itself")
     ap.add_argument("--perf", type=float, default=0, help="measure drawing speed for this many seconds")
     ap.add_argument("--wait", type=float, default=0.6, help="seconds after each tap")
     args = ap.parse_args()
@@ -69,8 +71,12 @@ async def main():
     if args.mock:
         hub = bridge.Hub(True)
         panel = sp.SerialPanel(hub, args.port or "auto", 10)
+        if args.page is not None or args.mode:
+            panel.tabs.was_hit = lambda *_: False  # the made-up attack would open Combat over the page you asked for
         jobs = [asyncio.create_task(bridge.mock_loop(hub)), asyncio.create_task(panel.run())]
         await asyncio.sleep(1.5)
+        if args.mode:
+            hub.mock_toggles["mode"] = getattr(bridge.pb, f"ACTOR_OPERATOR_MODE_{args.mode.upper()}")
         if args.page is not None:
             await asyncio.to_thread(panel.write, {"t": "page", "n": args.page})
         await asyncio.sleep(args.mock)

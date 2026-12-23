@@ -163,7 +163,9 @@ void press(const char *action, uint32_t holdMs) { if (action && *action) s_onPre
 void buttonsDisarm(bool onlyIfOld) {
   if (!s_armed || (onlyIfOld && millis() - s_armed->armedAt < 3000)) return;
   lv_label_set_text(s_armed->text, s_armed->title.c_str());
-  lv_obj_set_style_bg_color(s_armed->o, C(CELL), 0);
+  int lit = max(s_armed->state, 0);  // back to the colour of its light
+  s_armed->state = -1;
+  s_armed->lamp(lit);
   s_armed = nullptr;
 }
 

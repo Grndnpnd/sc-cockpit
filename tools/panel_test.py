@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bridge"))
 import bridge  # noqa: E402
 import serial_panel as sp  # noqa: E402
+import tabs  # noqa: E402
 
 failed = 0
 
@@ -39,6 +40,8 @@ async def main():
             hellos.append(raw)
         await on_line(raw)
     panel.on_line = listen
+    # The made-up flight gets shot at every 30 s, which would change tab in the middle of a test.
+    panel.tabs.was_hit = lambda *_: False
     jobs = [asyncio.create_task(bridge.mock_loop(hub)), asyncio.create_task(panel.run())]
     await asyncio.sleep(6)
     first = len(hellos)
@@ -52,6 +55,7 @@ async def main():
         await asyncio.sleep(wait + ms / 1000)
         return list(got)
 
+    panel.tabs.jump = lambda *_: None  # stay on the page a test picked
     await send(t="page", n=0)
     await asyncio.sleep(0.5)
     r = await touch(770, 334, 1000, 334, 500)
@@ -65,9 +69,11 @@ async def main():
     r = await touch(512, 140)
     check("swipe reached the Ship page; its nose is the lights", r == ["v_lights"], str(r))
     for name, at, want in (("gun badge", (512, 251), "v_power_toggle_weapons"), ("door badge", (512, 324), "v_toggle_all_doors"),
-                           ("gear badge", (512, 397), "v_toggle_landing_system"), ("stern", (512, 500), "v_power_toggle_thrusters")):
+                           ("gear badge", (512, 397), "v_toggle_landing_system")):
         r = await touch(*at)
         check(name, r == [want], str(r))
+    r = [await touch(512, 500), await touch(512, 500)]
+    check("stern: the engines need a second tap", r == [[], ["v_power_toggle_thrusters"]], str(r))
 
     # Eject needs two taps. Put it on a big button for the test, on the panel only.
     await send(t="page", n=2)
@@ -108,7 +114,46 @@ async def main():
     await asyncio.sleep(1)
     r = [x for _ in range(2) for x in await touch(856, 454)]
     check("back to mining, and a second tap jettisons", r == ["v_jettison_volatile_cargo"], str(r))
-    bridge.MOCK_SHIPS[:] = ships
+
+    # The tabs that come and go: each opens by itself, and every button on it sends its own action.
+    del panel.tabs.jump
+    modes = bridge.pb  # the game's names for the modes
+
+    async def tab(name, mode, rows, spot):
+        want, r = [b["action"] for b in rows if not b.get("confirm") and "jettison" not in b["action"]], []
+        for i in range(len(rows)):
+            if hub.mock_toggles.get("mode") != mode:  # some of the buttons change the mode
+                hub.mock_toggles["mode"] = mode
+                await asyncio.sleep(1.2)
+            r += await touch(*spot(i))
+        check(f"{name} tab: {len(rows)} buttons", r == want, "" if r == want else str(r))
+
+    def row(i):
+        return 68 + (i % 8) * 127, 490 + (i // 8) * 71
+
+    await fly("AEGS_Gladius")
+    await tab("Combat", modes.ACTOR_OPERATOR_MODE_MISSILE, panel.buttons["combat"], row)
+    await tab("Scan", modes.ACTOR_OPERATOR_MODE_SCANNING, panel.buttons["scan"], lambda i: (130 + (i % 4) * 254, 130 + (i // 4) * 165))
+    for name, job in (("MISC_Prospector", "mining"), ("DRAK_Vulture", "salvage")):
+        await fly(name)
+        await tab(job.capitalize(), getattr(modes, f"ACTOR_OPERATOR_MODE_{job.upper()}"), panel.buttons["tools"][job]["buttons"],
+                  lambda i: (130 + (i % 4) * 254, 100 + (i // 4) * 110))
+    panel.tabs.role = "gunner"
+    await asyncio.sleep(1)
+    await send(t="page", n=4)
+    await asyncio.sleep(0.5)
+    await tab("Turret", hub.mock_toggles["mode"], panel.buttons["turret"], row)
+    panel.tabs.role = "auto"
+    r, roles = [], tabs.ROLES
+    for _ in roles:
+        r += await touch(50, 24)
+        r.append(panel.tabs.role)
+    check("the corner button goes through the roles and presses nothing", r == [*roles[1:], roles[0]], str(r))
+    panel.tabs.jump = lambda *_: None
+    # Only ships without a mining or salvage job here: going to or from one also redraws the All list, and for up to
+    # 0.8 s a short tap can be missed (see DEVELOPMENT.md).
+    bridge.MOCK_SHIPS[:] = [s for s in ships if not any(s[1].lower() in t["ships"] for t in panel.buttons["tools"].values())]
+    await asyncio.sleep(2)
 
     # A press may arrive late while a ship picture is being sent, but none may get lost.
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 120
@@ -120,7 +165,9 @@ async def main():
         k = random.randrange(16)
         want.append(panel.buttons["flight"][k]["action"])
         start = time.time()
-        await send(t="tap", x=68 + (k % 8) * 127, y=490 + (k // 8) * 71, ms=90)
+        for _ in range(2 if panel.buttons["flight"][k].get("confirm") else 1):
+            await send(t="tap", x=68 + (k % 8) * 127, y=490 + (k // 8) * 71, ms=90)
+            await asyncio.sleep(0.25 if panel.buttons["flight"][k].get("confirm") else 0)
         while len(got) < len(want) and time.time() - start < 3:
             await asyncio.sleep(0.01)
         if len(got) < len(want):
