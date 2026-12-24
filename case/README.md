@@ -3,8 +3,8 @@
 Four printed parts that hold the panel at a 25° lean, about 180 mm tall. The keys around the screen are for looks: the
 touch screen does the work.
 
-> **Being printed for the first time.** The parts so far fit. The rest was checked on the computer against Elecrow's 3D model of the panel. Print the front first
-> and lay it on your panel before you print the rest.
+> **Printed, and it fits.** The lettering on the front and shell was redrawn after the first print, so download those two
+> again if you have older files. Print the front first and lay it on your panel before you print the rest.
 
 | Back | Parts |
 |---|---|
@@ -18,8 +18,8 @@ touch screen does the work.
 
 | Part | Files | Time* | Filament* |
 |---|---|---|---|
-| 1. Front | `mfd_1_bezel` (body, keys, marks) | 2 h 22 min | 74 g |
-| 2. Shell | `mfd_2_tub` | 3 h 39 min | 131 g |
+| 1. Front | `mfd_1_bezel` (body, keys, marks) | 2 h 24 min | 74 g |
+| 2. Shell | `mfd_2_tub` | 3 h 44 min | 130 g |
 | 3. Stand | `mfd_3_stand` | 3 h 51 min | 159 g |
 | 4. Base | `mfd_4_base_tray` | 2 h 35 min | 124 g |
 

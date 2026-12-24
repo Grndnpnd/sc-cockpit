@@ -126,7 +126,7 @@ press, a page to show, or a mode to go to (`"mode": "guns"`, `"missile"` or `"qu
 | Missile lock and incoming missile, shields, hull damage, being downed | From recordings of a real fight in LIVE 5.0. The game showed no warning at all for some missiles that missed |
 | Battery level | On the real panel. **Without a battery: not checked yet** |
 | Door locks | The buttons are accepted, but the game kept reporting the doors as unlocked |
-| The case | Being printed for the first time. The parts so far fit; photos to come |
+| The case | Printed, and it fits; photos to come |
 
 Known problem: a tap can get lost while the picture of a new ship is loading. Tap again.
 

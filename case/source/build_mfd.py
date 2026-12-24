@@ -103,9 +103,47 @@ def text(s, size, x, y, z0, z1, M=None, back=False, font="C:/Windows/Fonts/arial
     bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-4)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new("t", me); bpy.context.scene.collection.objects.link(o); return o
+def stroke(line, w):
+    """a polyline drawn w wide: mitred corners, square ends that reach w/2 past the last point"""
+    P = [Vector(p) for p in line]; n = len(P); L, R = [], []
+    P[0] += (P[0] - P[1]).normalized() * w / 2; P[-1] += (P[-1] - P[-2]).normalized() * w / 2
+    d = [(P[i + 1] - P[i]).normalized() for i in range(n - 1)]; N = [Vector((-e.y, e.x)) for e in d]
+    for i, p in enumerate(P):
+        a, b = N[max(i - 1, 0)], N[min(i, n - 2)]; m = (a + b) * (w / 2 / (1 + a.dot(b)))
+        L.append(tuple(p + m)); R.append(tuple(p - m))
+    return R + L[::-1]
+def glyph(ch, a, b, k):
+    """stroke centre lines of a letter: a wide, b tall, corners cut by k"""
+    m = b / 2; top = [(0, 0), (0, b), (a - k, b), (a, b - k), (a, m + k), (a - k, m), (0, m)]; tr = [(0, m), (a - k, m), (a, m - k)]
+    ring = [(a, b), (k, b), (0, b - k), (0, k), (k, 0), (a, 0)]
+    return {"A": [[(0, 0), (0, b - k), (k, b), (a - k, b), (a, b - k), (a, 0)], [(0, m * .8), (a, m * .8)]],
+            "B": [top, tr + [(a, k), (a - k, 0), (0, 0)]], "C": [ring], "E": [[(a, b), (0, b), (0, 0), (a, 0)], [(0, m), (a * .85, m)]],
+            "F": [[(0, 0), (0, b), (a, b)], [(0, m), (a * .85, m)]], "G": [ring + [(a, m * .95), (a * .85, m * .95)]], "I": [[(0, 0), (0, b)]],
+            "M": [[(0, 0), (0, b), (a - k, b), (a, b - k), (a, 0)], [(a / 2, b), (a / 2, b * .3)]],
+            "N": [[(0, 0), (0, b), (a - k, b), (a, b - k), (a, 0)]] if a < 4 else [[(0, 0), (0, b)], [(a, 0), (a, b)], [(k * .3, b - k * .4), (a - k * .3, k * .4)]],
+            "O": [[(a / 2, b), (k, b), (0, b - k), (0, k), (k, 0), (a / 2, 0)], [(a / 2, 0), (a - k, 0), (a, k), (a, b - k), (a - k, b), (a / 2, b)]],
+            "P": [top], "R": [top, tr + [(a, 0)]], "S": [[(a, b), (k, b), (0, b - k), (0, m + k), (k, m), (a - k, m), (a, m - k), (a, k), (a - k, 0), (0, 0)]],
+            "T": [[(0, b), (a, b)], [(a / 2, b), (a / 2, 0)]], "U": [[(0, b), (0, k), (k, 0), (a - k, 0), (a, k), (a, b)]],
+            "Y": [[(0, b), (0, m + k), (k, m), (a - k, m), (a, m + k), (a, b)], [(a / 2, m), (a / 2, 0)]],
+            "2": [[(0, b), (a - k, b), (a, b - k), (a, m + k), (a - k, m), (k, m), (0, m - k), (0, 0), (a, 0)]], "/": [[(0, 0), (a, b)]]}[ch]
+def label(s, x, y, z0, z1, wide, cap, w, gap, bridge=0, back=False):
+    """Block letters for a 0.4 mm nozzle: every stroke is w wide and the space around it is never thinner than two lines, so the
+    slicer can't drop any. wide/cap = size of a letter; bridge = stencil gap that keeps the middle of B, O, P, R attached, for letters cut into the first layer."""
+    a0 = wide - w; W = {"I": 0, "M": 2 * w + 2 * gap, "/": a0 * .7, "N": a0 + (1.5 if bridge else 0), " ": a0 * .25}; ws = [W.get(c, a0) + w for c in s]
+    q = -(sum(ws) + gap * (len(s) - 1)) / 2; f = -1 if back else 1; out = []
+    for c, cw in zip(s, ws):
+        if c != " ":
+            polys = [stroke([(px + q + w / 2, py - (cap - w) / 2) for px, py in l], w) for l in glyph(c, cw - w, cap - w, w * .7)]
+            t = [prism([(x + f * px, y + py) for px, py in p][::f], z0, z1) for p in polys]; o = t[0]; add(o, *t[1:])
+            if bridge and c in "BOPR":
+                m = x + f * (q + (cw / 2 if c == "O" else w + bridge / 2))
+                cut(o, box(m - bridge / 2, m + bridge / 2, y - (w * .55 if c in "PR" else cap), y + (cap if c == "O" else w * .55), z0 - 1, z1 + 1))
+            out.append(o)
+        q += cw + gap
+    return out
 def tidy(o):
     bm = bmesh.new(); bm.from_mesh(o.data)
-    bmesh.ops.triangulate(bm, faces=bm.faces[:], ngon_method="EAR_CLIP"); bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=bm.edges[:])
+    bmesh.ops.dissolve_limit(bm, angle_limit=.001, verts=bm.verts[:], edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:], ngon_method="BEAUTY"); bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=bm.edges[:])
     bm.to_mesh(o.data); bm.free(); return o
 def dup(o, M=None):
     c = o.copy(); c.data = o.data.copy(); bpy.context.scene.collection.objects.link(c)
@@ -137,10 +175,10 @@ def build_bezel():
             keys.append(key(s * bx, i * 19.0, 6.0, 5.5)); marks.append(box(s * bx - 2.8, s * bx + 2.8, i * 19 - .75, i * 19 + .75, m0, m1))
         for u in (-46.5, -28.5, -9.5, 9.5, 28.5, 46.5): fence(s * bx, u, 6.5, 1.1)
         for t in (-1, 1):
-            x, u = s * bx, t * 57.0
-            keys.append(key(x, u, 6.0, 7.5))
-            for q in (-1, 1): marks.append(prism([(x - 1.9, u + q * 3.4), (x + 1.9, u + q * 3.4), (x, u + q * 5.7)][::q], m0, m1))
-            marks.append(text({(-1, 1): "GAIN", (1, 1): "SYM", (-1, -1): "BRT", (1, -1): "CON"}[s, t], 3.5, x, u, m0, m1))
+            x, u = s * 112.6, t * 57.0
+            keys.append(key(x, u, 7.2, 8.0))
+            for q in (-1, 1): marks.append(prism([(x - 2.6, u + q * 3.6), (x + 2.6, u + q * 3.6), (x, u + q * 6.3)][::q], m0, m1))
+            marks += label({(-1, 1): "GAIN", (1, 1): "SYM", (-1, -1): "BRT", (1, -1): "CON"}[s, t], x, u, m0, m1, 2.7, 4.8, .86, .85)
     add(b, *fences)
     cut(b, *[cyl(x, u, FREE / 2, F_RIM - 1, F_FACE + 1) for x, u in four(BEZEL_SCREW)])
     cut(b, *[cyl(x, u, HEAD / 2, F_RIM + 3.0, F_FACE + 1) for x, u in four(BEZEL_SCREW)])
@@ -173,11 +211,11 @@ def build_tub():
     cuts.append(box(WIRE_X - 8, WIRE_X + 8, -U - 1, -U + WALL + .5, -15.0, -5.0))           # battery lead
     slot = lambda x, u0, u1: prism(rect(1.6, (u1 - u0) / 2, x, (u0 + u1) / 2, c=0.8), F_BACK - 1, FLOOR_IN + 1)
     cuts += [slot(i * 8.0, 40, 64) for i in range(-12, 13)]
-    cuts += [slot(i * 8.0, -44, -18) for i in range(-4, 5)] + [slot(s * i * 8.0, -58, -34) for s in (-1, 1) for i in (9, 10)]
+    cuts += [slot(i * 8.0, -44, -18) for i in range(-4, 5)] + [slot(s * i, -58, -34) for s in (-1, 1) for i in (65.5, 73.5)]
     cuts += [box(i * 8 - 1.6, i * 8 + 1.6, U - WALL - .5, U + 1, -14, -3) for i in range(-12, 13)]
     cuts += [box(i * 8 - 1.6, i * 8 + 1.6, -U - 1, -U + WALL + .5, -14, -3) for i in range(-7, 13)]
-    for s, x, u in (("BOOT", 97, -36.0), ("RESET", 96.5, -50.4), ("PC", -105, 7.97), ("USB 2", -103, -12.97), ("ON/OFF", -101, 24.9)):
-        cuts.append(text(s, 5.0, x, u, F_BACK - 1, F_BACK + 0.4, back=True))
+    for s, x, u in (("BOOT", 94, -36.0), ("RESET", 91.2, -50.4), ("PC", -104.8, 7.97), ("USB 2", -97.3, -12.97), ("ON/OFF", -92.8, 24.9)):
+        cuts += label(s, x, u, F_BACK - 1, F_BACK + 0.65, 4.5, 7.0, 1.3, 1.3, 1.15, back=True)
     for q in cuts: cut(t, q)
     t.name = "tub_body"; return t
 
@@ -234,6 +272,10 @@ def bvh(o, M=None):
     if M is not None: bm.transform(M)
     bmesh.ops.triangulate(bm, faces=bm.faces[:]); t = BVHTree.FromBMesh(bm); bm.free(); return t
 
+SRC = HERE.parent / "dabboy/carbcap/deps/project_settings_source.3mf"
+SET = {"wall_loops": "3", "sparse_infill_density": "15%", "sparse_infill_pattern": "grid", "bottom_shell_layers": "5", "enable_support": "0",
+       "inner_wall_speed": "150",      # the saved profile this is copied from has 15, a lost 0
+       "filament_colour": ["#55585C", "#161618", "#F2F2EC", "#F6C21C"], "wipe_tower_x": ["115"], "wipe_tower_y": ["115"]}
 if __name__ == "__main__":
     pk.reset_scene()
     bez, tub, stand, tray = build_bezel(), build_tub(), build_stand(), build_tray()
@@ -260,10 +302,6 @@ if __name__ == "__main__":
     exp, stl, blend = HERE / "export", HERE / "stl", HERE / "blend"
     for d in (exp, stl, blend): d.mkdir(exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(blend / "mfd_case.blend"))
-    SRC = HERE.parent / "dabboy/carbcap/deps/project_settings_source.3mf"
-    SET = {"wall_loops": "3", "sparse_infill_density": "15%", "sparse_infill_pattern": "grid", "bottom_shell_layers": "5", "enable_support": "0",
-           "inner_wall_speed": "150",      # the saved profile this is copied from has 15, a lost 0
-           "filament_colour": ["#55585C", "#161618", "#F2F2EC", "#F6C21C"], "wipe_tower_x": ["115"], "wipe_tower_y": ["115"]}
     good = True
     for n, objs in (("1_bezel", bez), ("2_tub", [tub]), ("3_stand", [stand]), ("4_base_tray", [tray])):
         ok, _, _ = pk.check_all(min_wall=1.0, objs=objs); good &= bool(ok)
