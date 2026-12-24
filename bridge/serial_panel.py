@@ -409,14 +409,31 @@ def action_messages(actions: list[dict], wanted=None) -> list[dict]:
 
 # ---------- voice commands ----------
 VOICE_PAGES = {"flight": FLIGHT, "ship": SHIP, "pilot": PILOT, "combat": COMBAT, "all": ALL}
+VOICE_MODES = {"guns": "COMBAT", "missile": "MISSILE", "quantum": "QUANTUM_NAVIGATION"}  # to the names in bridge.MODES
 
 
 def voice_commands(buttons: dict, actions: list[dict]) -> list[dict]:
     """The commands in buttons.json that work now. Eject, self destruct, emergency exit and jettison are left out
     whatever the file says: a misheard word must never do those."""
     known = {a["action_name"] for a in actions}
-    return [c for c in buttons.get("voice") or [] if c.get("page") in VOICE_PAGES
+    return [c for c in buttons.get("voice") or [] if c.get("page") in VOICE_PAGES or c.get("mode") in VOICE_MODES
             or (c.get("action") in known and not DANGER.search(c["action"]))]
+
+
+def not_now(action: str, state: dict) -> str:
+    """Why a spoken command must wait, or "". The game's only quantum action also stops a jump, so by voice it may only start one."""
+    if action != "v_toggle_qdrive_engagement":
+        return ""
+    ship = (state.get("vehicle") or {}).get("state") or {}
+    master = ship.get("master_mode") or {}
+    drive = tail((ship.get("quantum_travel") or {}).get("state"), "QUANTUM_TRAVEL_STATE_")
+    if tail(master.get("mode"), "VEHICLE_MASTER_MODE_") != "navigation":
+        return "switch to NAV first"
+    if drive in ("aligning", "traveling"):
+        return "already jumping"
+    if drive == "cooldown":
+        return "the drive is cooling down"
+    return "" if master.get("spooled") else "still spooling"
 
 
 def voice_messages(commands: list[dict]) -> list[dict]:
@@ -498,7 +515,7 @@ class SerialPanel:
         elif msg.get("t") == "perf":
             print(f"[panel] {msg['fps']} frames/s, {msg['draw_ms']} ms to draw each, {msg['heap']} bytes free", flush=True)
         elif msg.get("t") == "said" and self.ready:
-            await self.said(msg)
+            self.saying = asyncio.create_task(self.said(msg))  # changing mode takes a moment, and buttons must work meanwhile
         elif msg.get("t") == "press" and self.ready:
             name = str(msg.get("a", ""))
             if name == "@role":  # the corner button: who the tabs are for. Not a game action.
@@ -526,11 +543,14 @@ class SerialPanel:
             status = "OK" if ok else "that tab is not there now"
             if ok:
                 await asyncio.to_thread(self.write, {"t": "page", "n": page})
+        elif command.get("mode"):
+            status = await self.hub.to_mode(VOICE_MODES[command["mode"]])
+            ok = status == "OK"
         else:
-            status = (await self.hub.trigger(command["action"], None))["status"]
+            status = not_now(command["action"], self.hub.state) or (await self.hub.trigger(command["action"], None))["status"]
             ok = status == "OK"
         print(f"[panel] voice: {command['say'][0]} ({sure}) -> {status}", flush=True)
-        text = command["say"][0].capitalize() + ("" if ok else f": {status.replace('_', ' ').lower()}")
+        text = command["say"][0].capitalize() + ("" if ok else f": {status.replace('_', ' ').lower() if status.isupper() else status}")
         await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)}, *([] if ok else [{"t": "snd", "n": "unable"}]))
 
     async def feed(self) -> None:

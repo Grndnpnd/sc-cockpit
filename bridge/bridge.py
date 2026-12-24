@@ -80,6 +80,10 @@ def read_passphrase(profile: str) -> str | None:
     return None
 
 
+# Modes that a spoken command can go to from anywhere: the master mode they need, and the game's own action if it has one.
+MODES = {"COMBAT": ("_SCM", "v_set_guns_mode"), "MISSILE": ("_SCM", None), "QUANTUM_NAVIGATION": ("_NAVIGATION", "v_set_quantum_mode")}
+
+
 class Hub:
     """Latest game state plus the connected panels."""
 
@@ -239,6 +243,58 @@ class Hub:
         if result["status"] == "OK" and before.endswith(("_MINING", "_SALVAGE", "_SCANNING")):
             self.stepping = asyncio.create_task(self.step_out(before, count))
         return result
+
+    async def to_mode(self, want: str) -> str:
+        """Goes to one of MODES from any other, and answers "OK" or why not. The game has no action for missile mode and may
+        ignore the others, so this steps through the modes until the right one comes up."""
+        self.pressed += 1
+        count, (master, direct) = self.pressed, MODES[want]
+        ship = lambda: ((self.state["vehicle"] or {}).get("state") or {})  # noqa: E731
+        in_master = lambda: str((ship().get("master_mode") or {}).get("mode", "")).endswith(master)  # noqa: E731
+        there = lambda: self.operator_mode().endswith(f"MODE_{want}")  # noqa: E731
+
+        async def until(ready, seconds: float) -> bool:
+            end = time.monotonic() + seconds
+            while not ready() and time.monotonic() < end:
+                await asyncio.sleep(0.05)
+            return ready()
+
+        async def send(name: str) -> str:
+            for _ in range(3):
+                result = await self.send_action(name, None)
+                if self.check:
+                    self.check.press(name, result)
+                if result["status"] != "RATE_LIMITED":
+                    break
+                await asyncio.sleep(0.4)
+            return result["status"]
+
+        if not ship() or not self.operator_mode():
+            return "only in a ship's seat"
+        if str((ship().get("quantum_travel") or {}).get("state", "")).endswith(("_ALIGNING", "_TRAVELING")):
+            return "not during a jump"
+        if not in_master():
+            if (status := await send("v_master_mode_set_scm" if master == "_SCM" else "v_master_mode_set_nav")) != "OK":
+                return status
+            if not await until(in_master, 2):
+                return "the ship did not switch"
+            await until(there, 0.4)
+        if not there() and direct:
+            if (status := await send(direct)) != "OK":
+                return status
+            await until(there, 0.6)
+        start = self.operator_mode()
+        for _ in range(9):
+            if there():
+                return "OK"
+            if self.pressed != count:
+                return "stopped, you pressed something else"
+            before = self.operator_mode()
+            if (status := await send("v_operator_mode_cycle_forward")) != "OK":
+                return status
+            if not await until(lambda: self.operator_mode() != before, 1) or self.operator_mode() == start:
+                break
+        return "OK" if there() else "this ship does not have it"
 
     async def step_out(self, before: str, count: int) -> None:
         await asyncio.sleep(1)

@@ -216,6 +216,16 @@ async def main():
     tricky = {"voice": [{"say": ["x"], "action": a["action_name"]} for a in acts]}
     check("voice can never eject, self destruct, jettison or leave", [c["action"] for c in sp.voice_commands(tricky, acts)] == ["v_lights"])
 
+    def drive(mode="NAVIGATION", spooled=True, state="IDLE"):
+        return sp.not_now("v_toggle_qdrive_engagement", {"vehicle": {"state": {
+            "master_mode": {"mode": f"VEHICLE_MASTER_MODE_{mode}", "spooled": spooled},
+            "quantum_travel": {"state": f"QUANTUM_TRAVEL_STATE_{state}"}}}})
+    check("voice starts a jump in NAV, spooled and idle", drive() == "")
+    check("voice can never stop a jump", all(drive(state=s) for s in ("ALIGNING", "TRAVELING", "COOLDOWN")))
+    check("voice waits for NAV, the spool and a ship", all((drive(mode="SCM"), drive(spooled=False),
+                                                          sp.not_now("v_toggle_qdrive_engagement", {"vehicle": None}))))
+    check("other commands are not held back", sp.not_now("v_lights_on", {}) == "")
+
     FakeUsb.alive, FakeUsb.silent = True, True
     await asyncio.sleep(8)
     check("something silent on USB does not take over", on("Wi-Fi")())

@@ -7,11 +7,13 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "driver/gpio.h"
 #include "esp_ldo_regulator.h"
 #include "freertos/semphr.h"
 
 // Pins are the same on every hardware version of this board (1.0 to 2.0).
 static constexpr int PIN_LCD_RST = 41, PIN_BACKLIGHT = 31;
+static constexpr int PIN_AMP_OFF = 30, PIN_RADIO_RST = 32;  // off when high, off when low
 static constexpr int PIN_TOUCH_RST = 40, PIN_TOUCH_INT = 42, PIN_SDA = 45, PIN_SCL = 46;
 
 static const char *s_error = "";
@@ -149,6 +151,32 @@ static void touchBegin() {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) { s_touchAddr = addr; break; }
   }
+}
+
+void boardSleepBegin() {
+  static esp_ldo_channel_handle_t ldo4;  // powers the touch chip's data lines
+  esp_ldo_channel_config_t io33 = {};
+  io33.chan_id = 4; io33.voltage_mv = 3300;
+  esp_ldo_acquire_channel(&io33, &ldo4);
+  for (int pin : {PIN_BACKLIGHT, PIN_LCD_RST, PIN_RADIO_RST, PIN_AMP_OFF}) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, pin == PIN_AMP_OFF);
+  }
+  touchBegin();
+  for (int pin : {PIN_BACKLIGHT, PIN_LCD_RST, PIN_RADIO_RST, PIN_AMP_OFF, PIN_TOUCH_RST, PIN_TOUCH_INT, PIN_SDA, PIN_SCL})
+    gpio_sleep_sel_dis((gpio_num_t)pin);  // keep these as they are during a nap
+}
+
+bool boardTouched() {
+  static bool down;
+  uint8_t status;
+  if (s_touchAddr && gtRead(0x814E, &status, 1) && (status & 0x80)) {
+    down = (status & 0x0F) > 0;
+    Wire.beginTransmission(s_touchAddr);
+    Wire.write(0x81); Wire.write(0x4E); Wire.write(0);
+    Wire.endTransmission();
+  }
+  return down;
 }
 
 static void touchRead(lv_indev_t *, lv_indev_data_t *data) {

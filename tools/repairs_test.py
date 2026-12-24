@@ -122,4 +122,59 @@ for name, got, want in [
 ]:
     failed += got != want
     print("PASS " if got == want else "FAIL ", name, "" if got == want else got)
+
+
+RINGS = {"SCM": ["COMBAT", "MISSILE", "SCANNING", "MINING"], "NAVIGATION": ["QUANTUM_NAVIGATION", "FLIGHT", "SCANNING"]}
+
+
+def spoken_mode(want, master, mode, rings=RINGS, drive="IDLE", press_at=0, slow=0.0):
+    """Asks for a mode with a pretend game that steps through `rings`. Gives the answer, the mode it ended in and the steps."""
+    async def play():
+        game, sent = bridge.Hub(False), []
+        ship = {"master_mode": {"mode": f"VEHICLE_MASTER_MODE_{master}"}, "quantum_travel": {"state": f"QUANTUM_TRAVEL_STATE_{drive}"}}
+        game.state["vehicle"], me = {"state": ship if mode else {}}, {"operator_mode": f"ACTOR_OPERATOR_MODE_{mode}"}
+        game.state["actor"] = {"state": me if mode else {}}
+
+        async def send_action(name, _hold):
+            sent.append(name)
+            if len(sent) == press_at:
+                game.pressed += 1
+            await asyncio.sleep(slow)
+            now, at = ship["master_mode"]["mode"].rsplit("MODE_", 1)[1], me["operator_mode"].rsplit("MODE_", 1)[1]
+            for word in ("SCM", "NAVIGATION"):
+                if name == f"v_master_mode_set_{word[:3].lower()}" and now != word:
+                    ship["master_mode"]["mode"], at = f"VEHICLE_MASTER_MODE_{word}", rings[word][0]
+            if name == "v_operator_mode_cycle_forward":
+                at = rings[now][(rings[now].index(at) + 1) % len(rings[now])]
+            if name == "v_set_guns_mode" and now == "SCM":
+                at = "COMBAT"
+            me["operator_mode"] = f"ACTOR_OPERATOR_MODE_{at}"
+            return {"status": "OK", "message": ""}
+        game.send_action = send_action
+        said = await game.to_mode(want)
+        return said, me["operator_mode"].rsplit("MODE_", 1)[1], len(sent)
+    return asyncio.run(play())
+
+
+unarmed = {**RINGS, "SCM": ["COMBAT", "SCANNING"]}
+for name, got, want in [
+    ("missiles from guns", spoken_mode("MISSILE", "SCM", "COMBAT"), ("OK", "MISSILE", 1)),
+    ("missiles from NAV", spoken_mode("MISSILE", "NAVIGATION", "FLIGHT"), ("OK", "MISSILE", 2)),
+    ("missiles from mining, all the way round", spoken_mode("MISSILE", "SCM", "MINING"), ("OK", "MISSILE", 2)),
+    ("missiles when already there", spoken_mode("MISSILE", "SCM", "MISSILE"), ("OK", "MISSILE", 0)),
+    ("a ship without missiles ends where it was", spoken_mode("MISSILE", "SCM", "COMBAT", unarmed), ("this ship does not have it", "COMBAT", 2)),
+    ("guns from NAV", spoken_mode("COMBAT", "NAVIGATION", "SCANNING"), ("OK", "COMBAT", 1)),
+    ("quantum from SCM", spoken_mode("QUANTUM_NAVIGATION", "SCM", "MISSILE"), ("OK", "QUANTUM_NAVIGATION", 1)),
+    ("quantum in NAV, the action ignored", spoken_mode("QUANTUM_NAVIGATION", "NAVIGATION", "FLIGHT"), ("OK", "QUANTUM_NAVIGATION", 3)),
+    ("nothing during a jump", spoken_mode("MISSILE", "NAVIGATION", "QUANTUM_NAVIGATION", drive="TRAVELING"),
+     ("not during a jump", "QUANTUM_NAVIGATION", 0)),
+    ("a press stops the stepping", spoken_mode("MISSILE", "SCM", "SCANNING", press_at=1), ("stopped, you pressed something else", "MINING", 1)),
+]:
+    failed += got != want
+    print("PASS " if got == want else "FAIL ", name, "" if got == want else got)
+out = bridge.Hub(False)
+out.state["vehicle"] = out.state["actor"] = None
+got = asyncio.run(out.to_mode("MISSILE"))
+failed += got != "only in a ship's seat"
+print("PASS " if got == "only in a ship's seat" else "FAIL ", "no modes on foot")
 sys.exit(bool(failed))

@@ -46,7 +46,10 @@ Seen in LIVE 5.0.205:
 - In space `radar_altitude` is 3.4e38 (nothing below) and `altitude` is left out. The panel shows IN SPACE.
 - Helmet on or off is not sent. `bridge/helmet.py` reads it from the game's `Game.log`, which lists every item you put on
   or move.
-- There is no direct missile mode action, so the panel's mode button steps with `v_operator_mode_cycle_forward`.
+- There is no direct missile mode action, so the panel's mode button steps with `v_operator_mode_cycle_forward`, and the
+  spoken "missile mode" goes to SCM and steps until MISSILE comes up (`Hub.to_mode` in `bridge/bridge.py`).
+- Nothing on the list fires guns, launches missiles or drops decoys or noise.
+- `v_ifcs_vector_decoupling_on` makes the ship COUPLED and `_off` makes it decoupled, the opposite of the name (12-22).
 - `v_set_flight_mode` answers OK but does nothing in SCM: FLIGHT has only ever shown up in NAV, and guns mode (COMBAT) is the
   plain mode in SCM (12-23). So the bridge sends `v_set_guns_mode` for it there.
 - Weapon settings are refused (FILTERED) in scan mode, scan buttons work only in scan mode, and VTOL needs the engines on.
@@ -146,6 +149,9 @@ Good to know:
 - The battery is measured by a helper chip at I2C 0x2F: registers 4 to 7 millivolts, 8 percent, 9 state (1 charging, 2 full,
   3 not charging, so running on the battery or on a USB port too weak to charge it). On a PC's USB port the battery charged with the
   screen at 70% or less and not at 85% or more. Read one register at a time and never write to it.
+- Sleep (`panel/src/sleep.cpp`): the power switch is a slide switch that software can't turn off, and the touch chip's signal is on
+  GPIO 42, which can't wake the chip from deep sleep. So the panel restarts into naps of 0.15 s of light sleep and looks at the touch
+  chip in between. `{"t":"sleep","s":20}` sleeps for 20 s and reports how it went.
 - `tools/flash.py` never writes 0x9000 to 0xE000, where the settings are.
 - The serial link runs at 921600 baud, but flashing at that speed loses bytes, so the tools flash at 460800.
 - Changing to or from a mining or salvage ship redraws the ship picture and the All list. That takes up to 0.8 s, and a

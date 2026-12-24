@@ -46,14 +46,16 @@ tabs were added.
 - **Sounds:** clicks, alarms, and a calm ship's voice for things like "Landing gear down" or "Warning. Shields down." Clicks
   and alarms, and the voice, each have their own switch, and there is a volume slider. "Missile lock" means somebody has a
   lock on you; the full alarm means one is on its way.
-- **Voice commands:** say "Computer", then "gear up", "lights on", "request landing" and so on. Off until you turn it on. The
+- **Voice commands:** say "Computer", then "gear up", "missile mode", "engage quantum drive", "lock gimbals" and so on. Off until you turn it on. The
   words are recognized on the panel itself, so no sound leaves it, not even to your PC. Voice can never eject,
-  self-destruct, jettison or make an emergency exit.
+  self-destruct, jettison or make an emergency exit. "Engage quantum drive" can start a jump but never stop one.
 - **Wi-Fi:** the USB cable is always used first, because it is fastest. Unplug it and the panel carries on over Wi-Fi.
+- **Sleep:** turns off the screen, Wi-Fi, speaker and microphone. Hold a finger on the screen to wake it.
 - **Battery:** connect one and the panel shows its level and whether it is charging. Without one you never see any of that.
 
 The game doesn't share anything about your target, your missiles (type or number) or what a scan finds, so the panel can't
-show those. It also has no action for opening a jump point, so that stays on your own controls.
+show those. It also has no action for opening a jump point, and none for firing, launching missiles, or dropping decoys and noise,
+so those stay on your own controls.
 
 ## What you need
 
@@ -107,7 +109,7 @@ light. Add `"confirm": true` to ask for a second tap. Edit it and restart the br
 listed in `bridge/serial_panel.py`, and the action names in `bridge/actions_live.json`.
 
 The voice commands are at the end of the same file, under `"voice"`. Each has one or more phrases (`"say"`) and the action to
-press, or a page to show. Two or three clear words work best; single short words get mixed up.
+press, a page to show, or a mode to go to (`"mode": "guns"`, `"missile"` or `"quantum"`). Two or three clear words work best; single short words get mixed up.
 
 ## What has been tested
 
