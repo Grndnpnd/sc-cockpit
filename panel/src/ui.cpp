@@ -6,6 +6,9 @@
 
 #include <vector>
 
+#include "battery.h"
+#include "link.h"
+#include "sound.h"
 #include "widgets.h"
 
 static const int TOP_H = 48, PAGE_H = 600 - TOP_H, PAGES = 6;
@@ -16,7 +19,8 @@ static lv_obj_t *s_page[PAGES], *s_nav[PAGES], *s_dot, *s_toast, *s_offline;
 static Text s_navText[PAGES], s_navIcon[PAGES], s_role;
 static int s_order[PAGES], s_tabN, s_current = -1, s_before = -1;
 static bool s_picked;  // you chose a tab yourself: shooting or a hit must not take it away
-static uint32_t s_toastAt;
+static uint32_t s_toastAt, s_toastFor;
+static BatteryPill s_pill[2];  // on the gear button, and on the one of the starfield
 static Text s_link, s_ship, s_maker, s_place, s_path, s_uec, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
     s_limitDown[2], s_limitUp[2], s_mode[3], s_job[3], s_resetG;
@@ -46,7 +50,7 @@ static lv_obj_t *s_ring2, *s_hullBar, *s_boostBar, *s_pip[5][10], *s_gunList, *s
 static Text s_shield2, s_hull2, s_decoy2, s_noise2, s_gun[5], s_gunNote[5], s_gunCount[5], s_bannerTop, s_bannerSub, s_speed2, s_g2, s_alt2, s_tile[6];
 // pilot
 static Ecg s_ecg;
-static Text s_bpm, s_heart, s_name, s_helmet, s_conTitle, s_conStep, s_conGiver, s_conClock, s_balance, s_delta, s_event[5], s_env[6], s_envName[6];
+static Text s_down, s_bpm, s_heart, s_name, s_helmet, s_conTitle, s_conStep, s_conGiver, s_conClock, s_balance, s_delta, s_event[5], s_env[6], s_envName[6];
 static lv_obj_t *s_conBar, *s_conSeg[10];
 static Ring s_vital[4];
 static Graph s_money;
@@ -114,9 +118,30 @@ static void onSwipe(lv_event_t *) {
   for (int i = 0; i < s_tabN; i++) {
     if (s_order[i] != s_current) continue;
     s_picked = true;
+    soundPlay("tab");
     uiPage(s_order[constrain(i + (dir == LV_DIR_LEFT ? 1 : -1), 0, s_tabN - 1)]);
     return;
   }
+}
+
+static void gear(lv_obj_t *p, int x, int y, BatteryPill &pill) {
+  lv_obj_t *b = box(p, x, y, 48, 40, CELL, 4);
+  border(b, LINE);
+  lv_obj_set_style_bg_color(b, C(0x1F4C5A), LV_STATE_PRESSED);
+  lv_obj_set_ext_click_area(b, 4);
+  lv_obj_t *i = label(b, 0, 0, 0, &ic20, MUTED, IC_COG);
+  lv_obj_align(i, LV_ALIGN_CENTER, 0, 0);
+  lv_obj_set_user_data(b, i);
+  pill.make(b, 2, 20);
+  lv_obj_add_event_cb(b, [](lv_event_t *) { soundPlay("tap"); uiSettings(true); }, LV_EVENT_CLICKED, nullptr);
+}
+
+void uiBattery() {
+  for (BatteryPill &p : s_pill) {
+    p.set();
+    lv_obj_align((lv_obj_t *)lv_obj_get_user_data(lv_obj_get_parent(p.o)), LV_ALIGN_CENTER, 0, g_battery.present ? -10 : 0);
+  }
+  uiSettingsBattery();
 }
 
 static void buildTop(lv_obj_t *scr) {
@@ -130,8 +155,9 @@ static void buildTop(lv_obj_t *scr) {
   lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE);
   s_link.o = label(who, 24, 4, 66, &ox14, MUTED, "starting");
   s_role.o = label(who, 8, 21, 82, &ox14, TEXT, "");
-  s_ship.o = label(t, 104, 5, 196, &ox20, 0, "No ship");
-  s_maker.o = label(t, 104, 28, 196, &ox14, MUTED);
+  gear(t, 100, 4, s_pill[0]);
+  s_ship.o = label(t, 156, 5, 146, &ox20, 0, "No ship");
+  s_maker.o = label(t, 156, 28, 146, &ox14, MUTED);
   s_place.o = label(t, 306, 5, 232, &ox20, TEXT);
   s_path.o = label(t, 306, 28, 232, &ox14, MUTED);
   s_uec.o = label(t, 540, 14, 116, &ox20, AMBER, "", LV_TEXT_ALIGN_RIGHT);
@@ -151,6 +177,7 @@ static void buildTop(lv_obj_t *scr) {
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 25, 0);
     lv_obj_add_event_cb(b, [](lv_event_t *e) {
       s_picked = true;
+      soundPlay("tab");
       uiPage((int)(intptr_t)lv_event_get_user_data(e));
     }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     if (i < 4) s_order[s_tabN++] = i;
@@ -448,6 +475,7 @@ static void buildPilot(lv_obj_t *p) {
   s_bpm.o = label(h, 454, 15, 60, &ox30, WHITE, "-", LV_TEXT_ALIGN_RIGHT);
   label(h, 519, 27, 0, &ox14, MUTED, "BPM");
   s_ecg.make(h, 10, 56, 540, 124);
+  s_down.o = label(h, 10, 100, 540, &ox30, RED, "", LV_TEXT_ALIGN_CENTER);  // DOWNED and for how long, or DEAD
 
   lv_obj_t *v = card(p, 576, 8, 440, 190, "VITALS");
   static const char *NAMES[] = {"HEALTH", "OXYGEN", "FOOD", "WATER"}, *ICONS[] = {IC_HEART, IC_OXYGEN, IC_FOOD, IC_WATER};
@@ -759,6 +787,8 @@ static void setPilot(JsonObjectConst s) {
   setHelmet(s["he"] | 0);
   s_ecg.bpm = s["hr"] | 0.0f;
   s_ecg.alive = s_ecg.bpm > 1;
+  s_down.set(s["dn"] | "");
+  hide(s_ecg.o, !s["dn"].isNull());
   snprintf(t, sizeof t, "%.0f", s_ecg.bpm);
   s_bpm.set(s_ecg.alive ? t : "-");
   static const char *KEYS[] = {"hp", "o2", "fo", "dr"};
@@ -797,8 +827,16 @@ void uiState(JsonObjectConst s) {
     linkLevel = lc;
     lv_obj_set_style_bg_color(s_dot, C(lc == 2 ? GREEN : lc == 1 ? AMBER : RED), 0);
   }
-  s_link.set(s["ln"] | "");
-  s_ship.set(s["sh"] | "");
+  std::string link = s["ln"] | "";
+  s_link.set((link == "live" || link == "demo" ? link + (linkOnWifi() ? " wifi" : "") : link).c_str());
+  std::string name = s["sh"] | "";
+  if (s_ship.last != name) {  // a long name gets smaller letters
+    s_ship.set(name.c_str());
+    lv_point_t size;
+    lv_text_get_size(&size, name.c_str(), &ox20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_obj_set_style_text_font(s_ship.o, size.x > 146 ? &ox16 : &ox20, 0);
+    lv_obj_set_y(s_ship.o, size.x > 146 ? 7 : 5);
+  }
   s_maker.set(s["mk"] | "");
   s_place.set(s["lo"] | "");
   s_path.set(s["lp"] | "");
@@ -840,12 +878,25 @@ void uiState(JsonObjectConst s) {
 }
 
 
-void uiResult(bool ok, const char *text) {
+static void toast(const char *text, uint32_t color, uint32_t edge, uint32_t ms) {
   s_toastText.set(text);
-  s_toastText.tint(ok ? GREEN : RED);
-  lv_obj_set_style_border_color(s_toast, C(ok ? 0x1D4A2E : RED), 0);
+  s_toastText.tint(color);
+  lv_obj_set_style_border_color(s_toast, C(edge), 0);
+  lv_obj_move_foreground(s_toast);
   hide(s_toast, false);
   s_toastAt = millis();
+  s_toastFor = ms;
+}
+
+bool uiOnline() { return lv_obj_has_flag(s_offline, LV_OBJ_FLAG_HIDDEN); }
+
+void uiListening(bool on) {
+  if (on) toast("Listening...", AMBER, AMBER, 8000);
+  else s_toastFor = 0;
+}
+
+void uiResult(bool ok, const char *text) {
+  toast(text, ok ? GREEN : RED, ok ? 0x1D4A2E : RED, 2000);
 }
 
 void uiOffline(const char *why) {
@@ -939,6 +990,7 @@ static void animate(lv_timer_t *) {  // 30 times a second
   uint32_t now = millis();
   float dt = min((now - last) / 1000.0f, 0.2f);
   last = now;
+  for (BatteryPill &p : s_pill) p.tick();
   if (!lv_obj_has_flag(s_offline, LV_OBJ_FLAG_HIDDEN)) {
     s_space.tick(dt);
     return;
@@ -961,7 +1013,7 @@ static void slowTick(lv_timer_t *) {  // 4 times a second
   if (s_sternAt && millis() - s_sternAt > 3000) sternDisarm();
   for (auto &set : s_lamp)
     for (Lamp &l : set) l.blink(n & 1);
-  if (s_toastAt && millis() - s_toastAt > 2000) {
+  if (s_toastAt && millis() - s_toastAt > s_toastFor) {
     s_toastAt = 0;
     hide(s_toast, true);
   }
@@ -978,7 +1030,7 @@ static void slowTick(lv_timer_t *) {  // 4 times a second
   } else s_conClock.set("");
 }
 
-void uiBegin(PressHandler onPress) {
+void uiBegin(PressHandler onPress, const char *version) {
   buttonsBegin(onPress);
   lv_style_init(&g_accentText);
   lv_style_set_text_color(&g_accentText, C(g_accent));
@@ -1010,6 +1062,8 @@ void uiBegin(PressHandler onPress) {
   lv_obj_t *t = label(s_offline, 0, 262, 1024, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
   lv_obj_set_style_text_letter_space(t, 14, 0);
   s_offlineText.o = label(s_offline, 0, 312, 1024, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
+  gear(s_offline, 968, 8, s_pill[1]);
+  uiSettingsBegin(version);
 
   uiActionsEnd();
   uiPage(0);

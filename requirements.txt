@@ -4,6 +4,7 @@ grpcio>=1.70
 grpcio-tools>=1.70
 protobuf>=5.29
 pyserial>=3.5
+cryptography>=42
 # Making the ship pictures
 numpy>=1.26
 pillow>=10

@@ -13,3 +13,7 @@ void boardFakeTouch(int x, int y, int x2, int y2, int ms);  // a pretend tap or 
 uint32_t boardFrames();            // frames shown so far
 uint32_t boardDrawMs();            // milliseconds spent drawing so far
 const uint16_t *boardFrontBuffer();  // the RGB565 image now on the screen
+
+// The chip's own memory is small, and the Wi-Fi radio needs about 60 KB of it. Blocks from this size up, such as the
+// buttons and their texts, come from the 32 MB chip instead.
+static const unsigned BIG_MEMORY_FROM = 64;

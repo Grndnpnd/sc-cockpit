@@ -8,6 +8,7 @@ assets/ships/
 # private: your own play data and keys
 captures/
 bridge/panel_key.txt
+bridge/panel_address.txt
 # build leftovers
 .pio/
 *.log

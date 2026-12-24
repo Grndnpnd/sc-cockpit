@@ -117,5 +117,39 @@
         {"action": "v_salvage_toggle_gimbal_mode", "label": "Gimbal", "icon": "axis-arrow"}
       ]
     }
-  }
+  },
+  "voice": [
+    {"say": ["landing gear down", "gear down"], "action": "v_deploy_landing_system"},
+    {"say": ["landing gear up", "gear up"], "action": "v_retract_landing_system"},
+    {"say": ["lights on"], "action": "v_lights_on"},
+    {"say": ["lights off"], "action": "v_lights_off"},
+    {"say": ["open doors", "open the doors"], "action": "v_open_all_doors"},
+    {"say": ["close doors", "close the doors"], "action": "v_close_all_doors"},
+    {"say": ["lock doors"], "action": "v_lock_all_doors"},
+    {"say": ["unlock doors"], "action": "v_unlock_all_doors"},
+    {"say": ["v tol on"], "action": "v_vtol_on"},
+    {"say": ["v tol off"], "action": "v_vtol_off"},
+    {"say": ["request landing", "request takeoff", "call tower", "contact tower"], "action": "v_atc_request"},
+    {"say": ["flight ready"], "action": "v_flightready"},
+    {"say": ["nav mode"], "action": "v_master_mode_set_nav"},
+    {"say": ["combat mode"], "action": "v_master_mode_set_scm"},
+    {"say": ["guns mode"], "action": "v_set_guns_mode"},
+    {"say": ["scan mode"], "action": "v_set_scan_mode"},
+    {"say": ["mining mode", "start mining"], "action": "v_set_mining_mode"},
+    {"say": ["salvage mode"], "action": "v_set_salvage_mode"},
+    {"say": ["shields on"], "action": "v_power_set_shields_on"},
+    {"say": ["arm weapons"], "action": "v_power_set_weapons_on"},
+    {"say": ["radar ping"], "action": "v_invoke_ping"},
+    {"say": ["scan target"], "action": "v_scanning_trigger_scan"},
+    {"say": ["hail target"], "action": "v_target_hail"},
+    {"say": ["flashlight"], "action": "toggle_flashlight"},
+    {"say": ["open map"], "action": "v_starmap"},
+    {"say": ["salute"], "action": "emote_salute"},
+    {"say": ["wave hello"], "action": "emote_wave"},
+    {"say": ["start dancing"], "action": "emote_dance"},
+    {"say": ["show flight"], "page": "flight"},
+    {"say": ["show ship"], "page": "ship"},
+    {"say": ["show pilot"], "page": "pilot"},
+    {"say": ["show combat"], "page": "combat"}
+  ]
 }

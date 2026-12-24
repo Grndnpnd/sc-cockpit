@@ -1,8 +1,8 @@
 # SC Cockpit
 
 A 9-inch touch panel for Star Citizen that shows what your ship is doing and presses its buttons for you. It uses the
-game's own telemetry service, plugs into your PC with one USB cable, and sits on your desk in a 3D-printed case styled
-after a fighter jet's MFD.
+game's own telemetry service, plugs into your PC with one USB cable (or runs on Wi-Fi from a battery), and sits on your
+desk in a 3D-printed case styled after a fighter jet's MFD.
 
 [![The panel in flight, taking hits and changing ships](docs/img/demo.gif)](https://github.com/Grndnpnd/sc-cockpit/raw/main/docs/demo.mp4)
 
@@ -33,15 +33,27 @@ tabs were added.
 - **Mining, Salvage, Scan:** open when the ship goes into that mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
   Mining and salvage ships get their own set of buttons.
-- **Pilot:** heartbeat, vitals, whether your helmet is on, current contract and aUEC earned this session.
+- **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
+  aUEC earned this session.
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that can't work where you
   are.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
 - **A second tap** is always needed for eject, self-destruct, emergency exit and jettison, and for the power and engine
   switches on the Flight, Ship and Combat pages.
 
+**It talks and listens.** All of this is on the gear button, top left:
+
+- **Sounds:** clicks, alarms, and a calm ship's voice for things like "Landing gear down" or "Warning. Shields down." Clicks
+  and alarms, and the voice, each have their own switch, and there is a volume slider. "Missile lock" means somebody has a
+  lock on you; the full alarm means one is on its way.
+- **Voice commands:** say "Computer", then "gear up", "lights on", "request landing" and so on. Off until you turn it on. The
+  words are recognized on the panel itself, so no sound leaves it, not even to your PC. Voice can never eject,
+  self-destruct, jettison or make an emergency exit.
+- **Wi-Fi:** the USB cable is always used first, because it is fastest. Unplug it and the panel carries on over Wi-Fi.
+- **Battery:** connect one and the panel shows its level and whether it is charging. Without one you never see any of that.
+
 The game doesn't share anything about your target, your missiles (type or number) or what a scan finds, so the panel can't
-show those.
+show those. It also has no action for opening a jump point, so that stays on your own controls.
 
 ## What you need
 
@@ -78,11 +90,24 @@ shows made-up data. The same screen is also in your browser at <http://127.0.0.1
 
 After a game patch, run `setup.ps1` again.
 
+## Use it without the cable
+
+1. Connect the panel by USB once while the bridge runs. That pairs the two.
+2. On the panel, tap the gear, then **Choose a Wi-Fi network**, and type the password there. It must be the network your PC
+   is on, and 2.4 GHz.
+3. Unplug the cable. The panel needs a battery ([BOM.md](BOM.md)) or any USB charger.
+
+A PC's USB port can't light the screen fully and charge the battery at the same time: keep the brightness at about 70% or
+lower if you want it to charge.
+
 ## Change the buttons
 
 The buttons on every page but All are in `bridge/buttons.json`: the game's action name, a label, an icon and an optional
-light. Add `"confirm": true` to ask for a second tap. Edit it and restart the bridge; there is nothing to flash. The icon names are listed in
-`bridge/serial_panel.py`, and the action names in `bridge/actions_live.json`.
+light. Add `"confirm": true` to ask for a second tap. Edit it and restart the bridge; there is nothing to flash. The icon names are
+listed in `bridge/serial_panel.py`, and the action names in `bridge/actions_live.json`.
+
+The voice commands are at the end of the same file, under `"voice"`. Each has one or more phrases (`"say"`) and the action to
+press, or a page to show. Two or three clear words work best; single short words get mixed up.
 
 ## What has been tested
 
@@ -92,18 +117,30 @@ light. Add `"confirm": true` to ask for a second tap. Edit it and restart the br
 | Flying with it: Flight, Ship and Pilot pages, SCM and NAV, a quantum jump, landing gear, VTOL, doors, missile and scan modes, the helmet light | In LIVE 5.0.205, one evening in a Constellation Centaurus |
 | Combat opening by itself when you fire or get hit, the Turret tab, the corner button | **Not in the game yet.** Only with made-up data and recorded flights |
 | Mining and salvage ships, ground vehicles, docking, eject | **Not in the game yet** |
+| Voice commands | In the game: several, spoken on foot and from the pilot seat. The rest with recorded voices on the real panel. Words that sound like "Computer", such as "commuter", can still set it off |
+| Wi-Fi | In the game: unplugged the cable, used buttons over Wi-Fi, plugged it back in. About 14 ms there and back |
+| Sounds | Heard on the real panel in the game. The timing was checked against made-up flights and recordings of a real fight |
+| Missile lock and incoming missile, shields, hull damage, being downed | From recordings of a real fight in LIVE 5.0. The game showed no warning at all for some missiles that missed |
+| Battery level | On the real panel. **Without a battery: not checked yet** |
 | Door locks | The buttons are accepted, but the game kept reporting the doors as unlocked |
-| The case | **Not printed yet.** Checked on the computer against the panel maker's 3D model |
+| The case | Being printed for the first time. The parts so far fit; photos to come |
+
+Known problem: a tap can get lost while the picture of a new ship is loading. Tap again.
 
 If you get there first, please open an issue and say how it went.
 
 ## Your data
 
-Everything stays on your PC: the panel is on a USB cable, and the bridge only listens to your own computer unless you
-start it with `--host`. The game protects telemetry with a passphrase; the bridge reads it from your game profile and
-never shows, stores or sends it anywhere except to the game. To know whether your helmet is on, the bridge also reads
-the game's own log file, `Game.log`, because telemetry doesn't say. While connected, the bridge keeps a record of the
-values it has seen in `captures/live-check/`. That can include your player name, so look before you share it.
+Everything stays between your PC and the panel. The bridge only listens to your own computer unless you start it with
+`--host`. Over Wi-Fi it talks to the panel directly, encrypted with a key that the PC makes and hands over by USB cable.
+
+- **Wi-Fi password:** stored in the panel only, but not encrypted. Press **Forget this network** before you give the panel away.
+- **Microphone:** off unless you turn on voice commands. What it hears never leaves the panel.
+- **The game's passphrase:** the game protects telemetry with one. The bridge reads it from your game profile and never
+  shows, stores or sends it anywhere except to the game.
+- **`Game.log`:** the bridge reads the game's own log file to know whether your helmet is on, because telemetry doesn't say.
+- **`captures/live-check/`:** while connected, the bridge keeps a record of the values it has seen there. That can include your
+  player name, so look before you share it.
 
 ## More
 

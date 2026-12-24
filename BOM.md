@@ -13,4 +13,16 @@
 Tools: a small Phillips screwdriver, and a 3D printer with at least a 250 × 170 mm bed. The front needs a printer that can
 change filament for the three colors; it also works in one color.
 
-There is no battery: the panel runs from the same USB cable it gets its data from.
+## Optional: a battery
+
+You don't need one: the panel runs from the USB cable. With one it also works without a cable, over Wi-Fi.
+
+- **Type:** one 3.7 V lithium polymer cell with its own protection circuit and a **PH 2.0 mm** 2-pin plug. A smaller 1.25 mm
+  plug doesn't fit.
+- **Size:** the bay in the base of the case was drawn for a cell of 110 × 60 × 12 mm.
+- **Socket:** of the two sockets at the USB end of the board's bottom edge, the **inner** one is for the battery. The other is
+  for a speaker.
+- **Check plus and minus first.** Sellers wire these plugs both ways round. Compare the wires with the + and − printed on the
+  board; the wrong way round can destroy the board.
+
+For sound, plug in the speakers that come with the panel.

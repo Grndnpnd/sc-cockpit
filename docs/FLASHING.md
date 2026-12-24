@@ -14,7 +14,8 @@ You put the firmware on once. After that, buttons, labels and values are changed
 .venv\Scripts\python.exe tools\flash.py
 ```
 
-It finds the panel, checks the chip, writes the firmware and checks it. That takes about half a minute. The panel then
+It finds the panel, checks the chip, writes the firmware and checks it. The first time that takes about two minutes, because the
+speech files are large; an update takes about one. Your Wi-Fi and other settings are kept. The panel then
 restarts and shows a starfield until the bridge connects.
 
 To check it, run `start.bat --mock`: the panel should show a ship flying with made-up data.
@@ -41,6 +42,9 @@ Use your own port instead of `COM5`. To put it back later:
 | Still can't connect | Hold **BOOT**, tap **RESET**, let go of BOOT, and run it again. In the case, both are pinholes in the back |
 | It stops partway | Run it again. The chip's built-in loader can't be overwritten, so a failed flash doesn't break the panel |
 | It works, but the screen stays on the starfield | That is what it shows when the bridge isn't running, or the game isn't sending data |
+| Settings says the voice file is missing | Run `tools\flash.py` again: it puts back `firmware\sc-cockpit-voice.bin` |
+| Wi-Fi: wrong password, or it can't find the network | It must be a 2.4 GHz network. Type the password again on the panel |
+| Wi-Fi is joined, but the panel stays on the starfield without the cable | Connect the cable once with the bridge running, to pair them. Guest networks often keep devices apart: use the main one |
 
 `tools\flash.py --verify` compares the panel with the firmware file without writing anything.
 

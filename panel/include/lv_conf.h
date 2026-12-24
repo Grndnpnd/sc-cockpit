@@ -17,6 +17,7 @@
 #define LV_USE_ASSERT_MALLOC 1
 
 #define LV_FONT_MONTSERRAT_14 1  // only a fallback: the panel's fonts are in src/assets
+#define LV_FONT_MONTSERRAT_20 1  // the keyboard on the settings screen: it needs the arrow and tick symbols
 #define LV_FONT_DEFAULT &lv_font_montserrat_14
 
 #define LV_USE_THEME_DEFAULT 0

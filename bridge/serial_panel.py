@@ -1,9 +1,10 @@
-"""The hardware panel (ESP32-P4, panel/) over its USB cable.
+"""The hardware panel (ESP32-P4, panel/), over its USB cable or, without a cable, over Wi-Fi (panel_link.py).
 
 The panel only draws, so everything it shows is worked out here: `digest` turns the bridge's
 snapshot into short, ready-to-draw values. Edit buttons.json to change the buttons on the
 pages; restart the bridge to load it, no flashing needed. Its "tools" are the Ship page's right-hand
-buttons in a mining or salvage ship, and the Mining and Salvage tabs. Which tabs show is in tabs.py.
+buttons in a mining or salvage ship, and the Mining and Salvage tabs, and its "voice" the spoken commands.
+Which tabs show is in tabs.py, which sounds play in callouts.py.
 """
 
 from __future__ import annotations
@@ -18,13 +19,11 @@ import time
 import unicodedata
 from pathlib import Path
 
-import serial
-from serial.tools import list_ports
+import panel_link
+from callouts import Callouts
+from panel_link import UsbLink, WifiLink, find_port, open_port  # noqa: F401 (the test tools use open_port)
+from tabs import ALL, COMBAT, FLIGHT, PILOT, SHIP, Tabs
 
-from tabs import Tabs
-
-BAUD = 921600
-CH340K = (0x1A86, 0x7522)  # the USB serial chip on the Elecrow board
 BUTTONS_FILE = Path(__file__).resolve().parent / "buttons.json"
 
 ANN_KEYS = ("pwr", "wpn", "thr", "shld", "cool", "qdrv", "radr", "prox", "hit", "misl")
@@ -234,6 +233,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         if ins.get(name) is not None:  # no quantum drive fitted: the panel shows an empty tank
             out[key] = ratio(ins[name])
     qt = veh.get("quantum_travel") or {}
+    out["vt"] = deployed(fstate.get("vtol"))
     out["qs"] = tail(qt.get("state"), "QUANTUM_TRAVEL_STATE_")
     out["qd"] = plain((qt.get("destination") or {}).get("display_name")) or "No destination"
     out["sl"], out["cl"] = ratio(qt.get("spool_ratio")), ratio(qt.get("calibration_ratio"))
@@ -263,6 +263,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     # What the ship is set to fire, over the gun list. The game does not send missiles left, armed or locked.
     if job == "missile":
         out["bn"] = ["MISSILES", "Guns are off. Tap Guns to go back."]
+    out["so"] = int(bool(power.get("shield_generators")))
     out["sv"] = ratio((veh.get("shields") or {}).get("level"))
     for c in weapons.get("countermeasures") or []:
         key = {"decoy": "cd", "noise": "cn"}.get(tail(c.get("type"), "COUNTERMEASURE_TYPE_"))
@@ -282,6 +283,10 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     out["pn"] = plain(astate.get("player_name")) or "PILOT"
     out["hr"] = real(vit.get("heart_rate"), 1)
     out["hp"], out["o2"], out["fo"], out["dr"] = (gauge(k) for k in ("health", "oxygen", "hunger", "thirst"))
+    if actor and snap.get("down"):
+        since, dead = snap["down"]
+        minutes, seconds = divmod(max(0, int(time.time() - since)), 60)
+        out["dn"] = "DEAD" if dead else f"DOWNED   {minutes}:{seconds:02d}"
     contract = (astate.get("tracked_contract") or {}).get("details") or {}
     if contract.get("title"):
         done, total = int(contract.get("objectives_completed") or 0), int(contract.get("objectives_total") or 0)
@@ -402,30 +407,38 @@ def action_messages(actions: list[dict], wanted=None) -> list[dict]:
     return out + [{"t": "a1"}]
 
 
-def find_port() -> str | None:
-    for p in list_ports.comports():
-        if (p.vid, p.pid) == CH340K:
-            return p.device
-    return None
+# ---------- voice commands ----------
+VOICE_PAGES = {"flight": FLIGHT, "ship": SHIP, "pilot": PILOT, "combat": COMBAT, "all": ALL}
 
 
-def open_port(name: str) -> serial.Serial:
-    """Open without touching DTR/RTS: on this board they are the reset and boot buttons."""
-    port = serial.Serial()
-    port.port, port.baudrate, port.timeout, port.write_timeout = name, BAUD, 0.2, 2
-    port.dtr = port.rts = False
-    port.open()
-    return port
+def voice_commands(buttons: dict, actions: list[dict]) -> list[dict]:
+    """The commands in buttons.json that work now. Eject, self destruct, emergency exit and jettison are left out
+    whatever the file says: a misheard word must never do those."""
+    known = {a["action_name"] for a in actions}
+    return [c for c in buttons.get("voice") or [] if c.get("page") in VOICE_PAGES
+            or (c.get("action") in known and not DANGER.search(c["action"]))]
+
+
+def voice_messages(commands: list[dict]) -> list[dict]:
+    """Every phrase with its command's number; the panel answers with the number it heard."""
+    rows = [[i, re.sub(r"[^A-Z ]", "", plain(say).upper())] for i, c in enumerate(commands) for say in c["say"]]
+    listed = "\n".join(plain(" / ".join(c["say"])) for c in commands)
+    return ([{"t": "v0"}] + [{"t": "v", "l": rows[i:i + 40]} for i in range(0, len(rows), 40)] + [{"t": "v1", "l": listed}])
 
 
 class SerialPanel:
-    """Feeds one panel and passes its button presses to the game."""
+    """Feeds one panel and passes its button presses to the game. The USB cable comes first; Wi-Fi is used while there
+    is no cable, if the panel knows your network and was connected by cable once."""
 
     def __init__(self, hub, port: str, rate: float):
         self.hub, self.want, self.rate = hub, port, rate
         self.buttons, self.session = load_buttons(), {}
-        self.port: serial.Serial | None = None
+        self.link: UsbLink | WifiLink | None = None
         self.ready = self.reading = False
+        self.key = panel_link.shared_key()
+        self.deaf: dict[str, float] = {}  # ports where nothing answered, and until when to leave them alone
+        self.callouts, self.can_talk = Callouts(), False  # sounds and voice commands came with firmware 0.5
+        self.voice: list[dict] = []
         self.sent_actions: list | None = None
         self.sent_tools: list | None = None
         self.tabs, self.has_tabs = Tabs(), False  # firmware before 0.4 has four fixed tabs
@@ -433,27 +446,29 @@ class SerialPanel:
         self.sent_groups: set | None = None
         self.sent_ship: str | None = None
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
+        self.shown_tabs: set[int] = set()
         self.lock = threading.Lock()  # pyserial breaks if two threads write at once
 
     def write(self, *messages: dict) -> None:
         data = b"".join(json.dumps(m, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
                         for m in messages)
         with self.lock:
-            self.port.write(data)
+            self.link.write(data)
 
-    def reader(self, port: serial.Serial, loop, lines: asyncio.Queue) -> None:
+    def reader(self, link, loop, lines: asyncio.Queue) -> None:
         buf = b""
         try:
             while self.reading:
-                buf += port.read(port.in_waiting or 1)
+                buf += link.read()
                 *done, buf = buf.split(b"\n")
                 for line in done:
                     if line.startswith(b">{"):
                         loop.call_soon_threadsafe(lines.put_nowait, line[1:])
-        except (serial.SerialException, OSError, TypeError, AttributeError):
-            pass
+        except OSError as err:  # pyserial's errors are OSErrors too
+            if self.reading and link.kind != "USB":
+                print(f"[panel] Wi-Fi: {err}", flush=True)
         if self.reading:
-            loop.call_soon_threadsafe(lines.put_nowait, None)  # the cable was pulled
+            loop.call_soon_threadsafe(lines.put_nowait, None)  # the cable was pulled, or the connection was lost
 
     async def on_line(self, raw: bytes) -> None:
         try:
@@ -461,9 +476,16 @@ class SerialPanel:
         except ValueError:
             return
         if msg.get("t") == "hello" and msg.get("dev") == "sc-panel":
-            print(f"[panel] {self.port.port}: firmware {msg.get('fw')}, touch "
+            print(f"[panel] {self.link.kind} {self.link.name}: firmware {msg.get('fw')}, touch "
                   f"{'ok' if msg.get('touch') else 'NOT FOUND'} {msg.get('err') or ''}".rstrip(), flush=True)
-            self.has_tabs = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:2]) >= (0, 4)
+            version = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:2])
+            self.has_tabs, self.can_talk = version >= (0, 4), version >= (0, 5)
+            if msg.get("ip"):
+                panel_link.remember_address(str(msg["ip"]))
+            if self.can_talk and self.link.kind == "USB" and msg.get("kid") != panel_link.key_id(self.key):
+                if not self.ready:  # it answers with another hello, which has the new key's name
+                    print("[panel] pairing it with this PC, for use over Wi-Fi", flush=True)
+                    await asyncio.to_thread(self.write, {"t": "pair", "k": self.key.hex()})
             self.sent_extra, self.sent_groups = {}, None  # fresh boot: send everything again
             self.ready, self.sent_actions, self.sent_tools, self.sent_ship = True, None, None, None
         elif msg.get("t") == "ship":
@@ -475,6 +497,8 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, *ship_messages(self.sent_ship or "generic", miss))
         elif msg.get("t") == "perf":
             print(f"[panel] {msg['fps']} frames/s, {msg['draw_ms']} ms to draw each, {msg['heap']} bytes free", flush=True)
+        elif msg.get("t") == "said" and self.ready:
+            await self.said(msg)
         elif msg.get("t") == "press" and self.ready:
             name = str(msg.get("a", ""))
             if name == "@role":  # the corner button: who the tabs are for. Not a game action.
@@ -488,6 +512,26 @@ class SerialPanel:
             print(f"[panel] {name} -> {result['status']}", flush=True)
             text = human(name) if ok else f"{human(name)}: {result['status'].replace('_', ' ').lower()}"
             await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)})
+
+    async def said(self, msg: dict) -> None:
+        """The panel recognised one of the voice commands."""
+        k, sure = int(msg.get("id", -1)), msg.get("p", 0)
+        if not 0 <= k < len(self.voice):
+            print("[panel] voice: heard \"Computer\", then nothing it knows", flush=True)
+            return
+        command = self.voice[k]
+        if command.get("page"):
+            page = VOICE_PAGES[command["page"]]
+            ok = page in self.shown_tabs
+            status = "OK" if ok else "that tab is not there now"
+            if ok:
+                await asyncio.to_thread(self.write, {"t": "page", "n": page})
+        else:
+            status = (await self.hub.trigger(command["action"], None))["status"]
+            ok = status == "OK"
+        print(f"[panel] voice: {command['say'][0]} ({sure}) -> {status}", flush=True)
+        text = command["say"][0].capitalize() + ("" if ok else f": {status.replace('_', ' ').lower()}")
+        await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)}, *([] if ok else [{"t": "snd", "n": "unable"}]))
 
     async def feed(self) -> None:
         asked = 0.0
@@ -505,6 +549,9 @@ class SerialPanel:
                 self.sent_tools, self.sent_extra, self.sent_groups = None, {}, None  # they carry each action's flags too
                 pages = {name: self.buttons[name] for name in ("flight", "ship", "pilot")}
                 await asyncio.to_thread(self.write, *button_messages(pages, self.sent_actions))
+                if self.can_talk:
+                    self.voice = voice_commands(self.buttons, self.sent_actions)
+                    await asyncio.to_thread(self.write, *voice_messages(self.voice))
             if self.hub.notes:
                 await asyncio.to_thread(self.write, {"t": "r", "ok": True, "m": plain(self.hub.notes.popleft())})
             jobs = ship_jobs(snap, self.buttons, self.session)
@@ -524,7 +571,10 @@ class SerialPanel:
             if tools != self.sent_tools:
                 self.sent_tools = tools
                 await asyncio.to_thread(self.write, *button_messages({"tools": tools}, self.sent_actions))
-            await asyncio.to_thread(self.write, digest(snap, self.buttons, self.session, tools, view, extra))
+            values = digest(snap, self.buttons, self.session, tools, view, extra)
+            self.shown_tabs = {t[0] for t in values.get("tb", ())}
+            sounds = [{"t": "snd", "n": name} for name in self.callouts.update(values)] if self.can_talk else []
+            await asyncio.to_thread(self.write, values, *sounds)
             flying = ((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or ""
             ship = find_ship(flying) if flying else self.sent_ship or "generic"
             if ship != self.sent_ship or (self.ship_due and time.time() > self.ship_due):
@@ -533,44 +583,104 @@ class SerialPanel:
                 print(f"[panel] ship picture: {ship}" + (f" (no picture for {flying})" if flying and ship == "generic" else ""),
                       flush=True)
 
+    # -- which link --------------------------------------------------------------------------------------
+    def usb_port(self) -> str | None:
+        name = find_port() if self.want == "auto" else self.want
+        return name if name and time.time() > self.deaf.get(name, 0) else None
+
+    def connect(self):
+        """The USB cable if there is one, else Wi-Fi."""
+        why = "not plugged in"
+        if name := self.usb_port():
+            try:
+                return UsbLink(name), ""
+            except OSError as err:
+                why = str(err)
+        if self.want == "auto" and (link := panel_link.find_wifi(self.key)):
+            return link, ""
+        return None, why
+
+    def panel_on(self, name: str) -> bool:
+        """Whether a panel answers on a port that just appeared. Wi-Fi goes on meanwhile."""
+        try:
+            link = UsbLink(name)
+        except OSError:
+            return False
+        try:
+            text, end = b"", time.time() + 6
+            while time.time() < end:
+                link.write(b'{"t":"hi"}\n')
+                pause = time.time() + 0.5
+                while time.time() < pause:
+                    text += link.read()
+                    if b'"dev":"sc-panel"' in text:
+                        return True
+        except OSError:
+            pass
+        finally:
+            link.close()
+        return False
+
+    async def watch(self) -> None:
+        """Ends when it is time to change links: the cable is back, or nothing answers on this one."""
+        start = time.time()
+        while True:
+            await asyncio.sleep(1)
+            if self.link.kind == "USB":
+                if self.ready or self.want != "auto" or time.time() - start < 8:
+                    continue
+                self.deaf[self.link.name] = time.time() + 30  # another device with the same USB chip, or a panel being flashed
+                return
+            if not self.ready and time.time() - start > 5:
+                return
+            if name := self.usb_port():
+                if await asyncio.to_thread(self.panel_on, name):
+                    return
+                self.deaf[name] = time.time() + 30
+
+    async def serve(self) -> None:
+        """One connection, from start to end."""
+        self.ready = False
+        lines: asyncio.Queue = asyncio.Queue()
+        reading = threading.Thread(target=self.reader, args=(self.link, asyncio.get_running_loop(), lines), daemon=True)
+        self.reading = True
+        reading.start()
+        tasks = {asyncio.create_task(self.feed()), asyncio.create_task(self.watch())}
+        try:
+            while True:
+                getter = asyncio.create_task(lines.get())
+                done, _ = await asyncio.wait({getter, *tasks}, return_when=asyncio.FIRST_COMPLETED)
+                if ended := done & tasks:
+                    getter.cancel()
+                    for task in ended:
+                        task.result()
+                    return
+                if (line := getter.result()) is None:
+                    return
+                await self.on_line(line)
+        except OSError as err:
+            print(f"[panel] {err}", flush=True)
+        finally:
+            for task in tasks:
+                task.cancel()
+            self.reading = False
+            if self.link.kind != "USB":
+                self.link.close()  # wakes the reader
+            await asyncio.to_thread(reading.join, 4)  # closing a serial port while a read is under way crashes Python
+            with self.lock:
+                self.link.close()
+
     async def run(self) -> None:
         said = ""
         while True:
-            name = find_port() if self.want == "auto" else self.want
-            try:
-                if not name:
-                    raise serial.SerialException("not plugged in")
-                self.port = open_port(name)
-            except serial.SerialException as err:
-                if str(err) != said:
-                    said = str(err)
-                    print(f"[panel] waiting: {said}", flush=True)
-                await asyncio.sleep(2)
+            self.link, why = await asyncio.to_thread(self.connect)
+            if not self.link:
+                if why != said:
+                    said = why
+                    print(f"[panel] waiting: {why}", flush=True)
+                await asyncio.sleep(1)
                 continue
-            said, self.ready = "", False
-            self.port.write(b"\n")  # ends any half-sent line from last time
-            lines: asyncio.Queue = asyncio.Queue()
-            reading = threading.Thread(target=self.reader, args=(self.port, asyncio.get_running_loop(), lines), daemon=True)
-            self.reading = True
-            reading.start()
-            feeder = asyncio.create_task(self.feed())
-            try:
-                while True:
-                    getter = asyncio.create_task(lines.get())
-                    done, _ = await asyncio.wait({getter, feeder}, return_when=asyncio.FIRST_COMPLETED)
-                    if feeder in done:
-                        getter.cancel()
-                        feeder.result()
-                    if (line := getter.result()) is None:
-                        break
-                    await self.on_line(line)
-            except (serial.SerialException, OSError) as err:
-                print(f"[panel] {err}", flush=True)
-            finally:
-                feeder.cancel()
-                self.reading = False
-                reading.join(2)  # closing the port while a read is under way crashes Python
-                with self.lock:
-                    self.port.close()
-            print("[panel] unplugged", flush=True)
-            await asyncio.sleep(1)
+            said, name, kind = "", self.link.name, self.link.kind
+            await self.serve()
+            print(f"[panel] {kind} {name}: disconnected", flush=True)
+            await asyncio.sleep(0.3)

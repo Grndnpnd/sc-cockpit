@@ -32,6 +32,16 @@ LV_FONT_DECLARE(ic20) LV_FONT_DECLARE(ic34)
 #define IC_PIN "\U000F034E"
 #define IC_UP "\U000F0737"
 #define IC_DOWN "\U000F072E"
+#define IC_COG "\U000F0493"
+#define IC_WIFI "\U000F05A9"
+#define IC_USB "\U000F0553"
+#define IC_LOCK "\U000F033E"
+#define IC_VOLUME "\U000F057E"
+#define IC_CHAT "\U000F036A"
+#define IC_MIC "\U000F036C"
+#define IC_BRIGHT "\U000F00DF"
+#define IC_BATTERY "\U000F0079"
+#define IC_CHARGING "\U000F0084"
 
 lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg, int radius = 0);
 lv_obj_t *card(lv_obj_t *parent, int x, int y, int w, int h, const char *title = nullptr);  // panel with corner marks
@@ -86,6 +96,15 @@ struct Slider {
   std::string action;
   int travel = 0;
   void make(lv_obj_t *parent, int x, int y, int w, int h, const char *icon, const char *actionName);
+};
+
+// The battery on the gear button: percent over a bar that fills, moving while it charges. Hidden without a battery.
+struct BatteryPill {
+  lv_obj_t *o = nullptr, *bar = nullptr;
+  Text text;
+  void make(lv_obj_t *parent, int x, int y);
+  void set();
+  void tick();
 };
 
 // ---------- drawn instruments ----------

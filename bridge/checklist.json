@@ -425,14 +425,13 @@
   "id": 25,
   "part": "Combat",
   "do": "Get a missile locked or fired at you",
-  "see": "MISL light comes on",
+  "see": "MISL light: steady red when locked, flashing red while the missile flies",
   "tell": "Not confirmed yet: note whether the light came on, and in which color.",
-  "needs": [],
-  "extra": [
-   "vehicle.state.annunciators.misl=MAJOR_FLASHING",
-   "vehicle.state.annunciators.misl=MINOR_FLASHING",
-   "vehicle.state.annunciators.misl=MAJOR_ON"
-  ]
+  "needs": [
+   "vehicle.state.annunciators.misl=MAJOR_ON",
+   "vehicle.state.annunciators.misl=MAJOR_FLASHING"
+  ],
+  "extra": []
  },
  {
   "id": 26,
@@ -518,12 +517,10 @@
   "see": "",
   "tell": "",
   "needs": [
-   "actor.state.operator_mode=TURRET"
+   "turret.light_amplification"
   ],
   "extra": [
-   "actor.state.crew_role=GUNNER",
    "turret.light_amplification=true",
-   "turret.light_amplification=false",
    "press:v_enter_remote_turret_1"
   ]
  },
@@ -592,8 +589,7 @@
    "actor.vitals.health.current<90"
   ],
   "extra": [
-   "event:ACTOR_RESPAWN",
-   "event:ACTOR_DOWNED"
+   "event:ACTOR_RESPAWN"
   ]
  },
  {
@@ -612,6 +608,78 @@
   "part": "Last, because they cost you something",
   "do": "Quit to the main menu",
   "see": "The panel goes back to the offline starfield",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 39,
+  "part": "New in 0.5: tick these yourself",
+  "do": "In the pilot seat, turn on Listen on the gear page and say \"Computer, lights on\", then \"Computer, gear down\"",
+  "see": "It shows what it heard, and the ship does it",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 40,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Unplug the USB cable while flying, press a few buttons, then plug it back in",
+  "see": "Carries on over Wi-Fi, then goes back to the cable",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 41,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Fly for a while with the sounds on",
+  "see": "Gear, doors, shields and warnings are spoken at the right moment",
+  "tell": "Note any line that is late, wrong or annoying.",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 42,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Line up with a jump point, then use the slider on Flight",
+  "see": "",
+  "tell": "Not known yet: note whether the jump point opens.",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 43,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Fire your guns or get hit while on another page",
+  "see": "The Combat tab opens by itself",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 44,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Sit in a gunner's seat",
+  "see": "The Turret tab takes Combat's place and shows that turret's guns",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 45,
+  "part": "New in 0.5: tick these yourself",
+  "do": "Tap the corner button a few times",
+  "see": "The tabs change with the role it shows",
+  "tell": "",
+  "needs": [],
+  "extra": []
+ },
+ {
+  "id": 46,
+  "part": "New in 0.5: tick these yourself",
+  "do": "With no battery connected, look at the top bar and the gear page",
+  "see": "Nothing about a battery anywhere",
   "tell": "",
   "needs": [],
   "extra": []

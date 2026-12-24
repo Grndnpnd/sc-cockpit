@@ -3,7 +3,7 @@
 Four printed parts that hold the panel at a 25° lean, about 180 mm tall. The keys around the screen are for looks: the
 touch screen does the work.
 
-> **Not printed yet.** The fit was checked on the computer against Elecrow's 3D model of the panel. Print the front first
+> **Being printed for the first time.** The parts so far fit. The rest was checked on the computer against Elecrow's 3D model of the panel. Print the front first
 > and lay it on your panel before you print the rest.
 
 | Back | Parts |
@@ -43,8 +43,8 @@ You need 20 screws (M2.6 × 10 mm self-tapping, pan head). They cut their own th
 
 On the back, **ON/OFF** is the panel's own switch, and **BOOT** and **RESET** are pinholes for a paper clip.
 
-The base has an empty bay, and there is a slot between it and the shell. They are left over from an earlier version and
-aren't needed. For a heavier stand, fill the bay with something that can't rattle or conduct, such as a bag of sand.
+The bay in the base, and the slot between it and the shell, are for an [optional battery](../BOM.md#optional-a-battery).
+Without one, leave them empty. For a heavier stand, fill the bay with something that can't rattle or conduct, such as a bag of sand.
 
 ## Change it
 

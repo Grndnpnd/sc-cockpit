@@ -40,10 +40,10 @@ except ModuleNotFoundError:
 import game_files  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
 from live_check import LiveCheck  # noqa: E402
+from panel_link import KEY_FILE, load_key_text  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD = ROOT / "dashboard"
-KEY_FILE = Path(__file__).resolve().parent / "panel_key.txt"
 SECTIONS = ("vehicle", "weapons", "actor", "force_feedback", "turret", "game")
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
@@ -101,6 +101,7 @@ class Hub:
         self.notes: deque = deque(maxlen=10)  # short messages for the panel
         self.check: LiveCheck | None = None
         self.helmet = HelmetLog(None)
+        self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
         self.contract: tuple[int, dict] | None = None  # (revision, details) as last sent
 
     # -- game side -------------------------------------------------------
@@ -133,10 +134,32 @@ class Hub:
                 self.events.appendleft(
                     {"t": int(now * 1000), "type": name.removeprefix("GAME_EVENT_TYPE_")}
                 )
+        self.watch_health(now)
         if self.check:
             self.check.frame(self.state, frame)
         self.name_ship()
         self.dirty = True
+
+    def watch_health(self, now: float) -> None:
+        """The game has an ACTOR_DOWNED event but does not send it (seen live 12-23): health goes to 0 and either
+        climbs again, when somebody revives you, or an ACTOR_DEAD event follows. So work it out from the health."""
+        health = ((self.state["actor"] or {}).get("vitals") or {}).get("health") or {}
+        if not health.get("max"):  # the menu, or between dying and waking up
+            self.down = None
+            return
+        recent = [e["type"] for e in self.events if now * 1000 - e["t"] < 3000]
+        note = ""
+        if (health.get("current") or 0) <= 0:
+            if self.down is None:
+                self.down = (now, False)
+                note = "" if {"ACTOR_DOWNED", "ACTOR_DEAD"} & set(recent) else "ACTOR_DOWNED"
+            if "ACTOR_DEAD" in recent:
+                self.down = (self.down[0], True)
+        elif self.down:
+            note = "" if self.down[1] else "ACTOR_REVIVED"
+            self.down = None
+        if note:
+            self.events.appendleft({"t": int(now * 1000), "type": note})
 
     def keep_contract(self) -> None:
         """The one exception to full snapshots (seen live 12-22): the tracked contract's details come
@@ -180,6 +203,7 @@ class Hub:
             "state": self.state,
             "events": list(self.events)[:20],
             "helmet": self.helmet_state(),
+            "down": self.down,
         }
 
     def helmet_state(self) -> str:
@@ -618,14 +642,6 @@ def make_app(hub: Hub, panel_key: str | None) -> web.Application:
     return app
 
 
-def load_panel_key() -> str:
-    if KEY_FILE.exists():
-        return KEY_FILE.read_text().strip()
-    key = secrets.token_urlsafe(18)
-    KEY_FILE.write_text(key)
-    return key
-
-
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--mock", action="store_true", help="fake game data")
@@ -644,7 +660,7 @@ async def main() -> None:
     hub = Hub(mock=args.mock)
     if args.check or not args.mock:
         hub.check = LiveCheck(Path(args.check) if args.check else ROOT / "captures" / "live-check", hub.notes)
-    panel_key = None if args.host in LOCAL_HOSTS else load_panel_key()
+    panel_key = None if args.host in LOCAL_HOSTS else load_key_text()
     app = make_app(hub, panel_key)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()

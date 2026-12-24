@@ -4,7 +4,7 @@
 
 typedef void (*PressHandler)(const char *action, uint32_t holdMs);
 
-void uiBegin(PressHandler onPress);
+void uiBegin(PressHandler onPress, const char *version);
 void uiState(JsonObjectConst s);                               // "s": live values
 void uiActionsBegin();                                         // "a0": forget the button list
 void uiActionsAdd(const char *category, const char *icon, JsonArrayConst list);  // "a": [[name, label, flags], ...]
@@ -17,3 +17,12 @@ static const int SHIP_SIZE = 472, SHIP_BYTES = SHIP_SIZE * SHIP_SIZE * 3;
 uint8_t *uiShipBuffer();                                       // unpack the layers here, then call uiShip
 void uiShip(bool ok, JsonArrayConst flames);                   // flames: [[x, y, w, h], ...] boxes that flicker
 void uiPage(int page);                                         // 0 flight, 1 ship, 2 pilot, 3 all, 4 combat or turret, 5 mining, salvage or scan
+bool uiOnline();                                               // the bridge is sending
+void uiListening(bool on);                                     // "Computer" was heard: waiting for the rest
+void uiBattery();                                              // g_battery changed
+// The settings screen (ui_settings.cpp)
+void uiSettings(bool open);
+void uiSetting(const char *action);                            // one of its buttons, "@..."
+void uiPhrases(const char *text);                              // what you can say, for the list on it
+void uiSettingsBegin(const char *version);
+void uiSettingsBattery();

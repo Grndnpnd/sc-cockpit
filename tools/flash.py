@@ -10,12 +10,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from serial.tools import list_ports
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = ROOT / "firmware" / "sc-cockpit-panel.bin"
+VOICE, VOICE_AT = ROOT / "firmware" / "sc-cockpit-voice.bin", 0x810000  # the speech models: large, and they rarely change
+SETTINGS = 0x9000, 0xE000  # your Wi-Fi and other choices live here: never written
 CH340 = 0x1A86  # maker id of the USB chip on the Elecrow board
 BAUD = "460800"  # the chip loses bytes at 921600 on long transfers
 
@@ -58,7 +61,19 @@ def main():
     if rev and int(rev[1]) >= 3:
         sys.exit("This firmware is for chips before revision 3.0 and will not start on yours. "
                  "See 'Newer chips' in docs/FLASHING.md.")
-    done = esptool(port, "verify-flash" if args.verify else "write-flash", "0x0", str(IMAGE))
+    with tempfile.TemporaryDirectory() as tmp:
+        image, parts = IMAGE.read_bytes(), []
+        for i, (start, end) in enumerate(((0, SETTINGS[0]), (SETTINGS[1], len(image)))):
+            piece = Path(tmp) / f"part{i}.bin"
+            piece.write_bytes(image[start:end])
+            parts += [hex(start), str(piece)]
+        voice = [hex(VOICE_AT), str(VOICE)]
+        if args.verify:
+            done = esptool(port, "verify-flash", *parts, *voice)
+        else:
+            same = esptool(port, "verify-flash", *voice, show=False)[0] == 0
+            print("Voice file: already there." if same else "Voice file: writing it too, which takes about a minute.", flush=True)
+            done = esptool(port, "write-flash", *parts, *([] if same else voice))
     if done:
         sys.exit("\nThat did not finish. It is safe to run it again.")
     print("\nThe panel has this firmware." if args.verify else "\nDone. The panel restarts and shows the starfield.")

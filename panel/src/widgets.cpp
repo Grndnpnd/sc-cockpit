@@ -2,6 +2,9 @@
 
 #include <math.h>
 
+#include "battery.h"
+#include "sound.h"
+
 uint32_t g_accent = 0x3FD0E6;
 lv_style_t g_accentText;
 
@@ -178,6 +181,7 @@ static void onButton(lv_event_t *e) {
     buttonsDisarm();
     s_armed = b;
     b->armedAt = millis();
+    soundPlay("arm");
     lv_label_set_text(b->text, b->look == LOOK_ICON ? "TAP AGAIN" : "TAP AGAIN\nTO CONFIRM");
     lv_obj_set_style_bg_color(b->o, C(0x7A1414), 0);
     return;
@@ -283,6 +287,36 @@ void Slider::make(lv_obj_t *parent, int x, int y, int w, int h, const char *ic, 
   lv_obj_remove_flag(knob, LV_OBJ_FLAG_GESTURE_BUBBLE);  // dragging it must not swipe the page
   lv_obj_set_ext_click_area(knob, 8);
   for (lv_event_code_t c : {LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) lv_obj_add_event_cb(knob, onSlide, c, this);
+}
+
+// ---------- battery ----------
+static const int PILL_W = 42, PILL_H = 16;
+
+void BatteryPill::make(lv_obj_t *parent, int x, int y) {
+  o = box(parent, x, y, PILL_W, PILL_H, 0x0A1115, 3);
+  border(o, 0x3A505C);
+  bar = box(o, 1, 1, 10, PILL_H - 4, GREEN, 2);
+  text.o = label(o, 0, 0, 0, &ox14, WHITE);
+  lv_obj_align(text.o, LV_ALIGN_CENTER, 0, 0);
+  for (lv_obj_t *c : {o, bar}) lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+  hide(o, true);
+}
+
+void BatteryPill::set() {
+  hide(o, !g_battery.present);
+  if (!g_battery.present) return;
+  char t[8];
+  snprintf(t, sizeof t, "%d%%", g_battery.percent);
+  text.set(t);
+  bool out = g_battery.state == BAT_IN_USE;
+  lv_obj_set_width(bar, max(2, (PILL_W - 4) * g_battery.percent / 100));
+  lv_obj_set_style_bg_color(bar, C(!out ? 0x1F7A45 : g_battery.percent <= 15 ? 0xA02525 : g_battery.percent <= 30 ? 0x8A6420 : 0x2A6070), 0);
+}
+
+void BatteryPill::tick() {
+  if (!g_battery.present) return;
+  lv_opa_t opa = g_battery.state == BAT_CHARGING ? 150 + (int)(105 * sinf(millis() / 400.0f)) : LV_OPA_COVER;
+  if (lv_obj_get_style_bg_opa(bar, LV_PART_MAIN) != opa) lv_obj_set_style_bg_opa(bar, opa, 0);
 }
 
 // ---------- motion ----------
