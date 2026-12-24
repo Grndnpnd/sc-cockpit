@@ -4,6 +4,7 @@ name gets a readable one, and the helmet is read from the game's log.
 
     python tools/repairs_test.py
 """
+import asyncio
 import sys
 import tempfile
 from pathlib import Path
@@ -92,4 +93,33 @@ helmet("died", "")
 log.write_text("")
 wear(40, "Armor_Helmet")
 helmet("the game was restarted", "on")
+
+
+def flight_button(master, mode, answers):
+    """Presses Flight mode with a pretend game. `answers`: which actions change the mode, and to what."""
+    async def play():
+        game, sent = bridge.Hub(False), []
+        game.state["vehicle"] = {"state": {"master_mode": {"mode": f"VEHICLE_MASTER_MODE_{master}"}}}
+        game.state["actor"] = {"state": {"operator_mode": f"ACTOR_OPERATOR_MODE_{mode}"}}
+
+        async def send_action(name, _hold):
+            sent.append(name)
+            if name in answers:
+                game.state["actor"]["state"]["operator_mode"] = f"ACTOR_OPERATOR_MODE_{answers[name]}"
+            return {"status": "OK", "message": ""}
+        game.send_action = send_action
+        await game.trigger("v_set_flight_mode", None)
+        await asyncio.sleep(1.2)
+        return sent
+    return asyncio.run(play())
+
+
+for name, got, want in [
+    ("flight mode in SCM means guns", flight_button("SCM", "SALVAGE", {"v_set_guns_mode": "COMBAT"}), ["v_set_guns_mode"]),
+    ("flight mode in NAV", flight_button("NAVIGATION", "MINING", {"v_set_flight_mode": "FLIGHT"}), ["v_set_flight_mode"]),
+    ("steps on if the game ignores it", flight_button("NAVIGATION", "SALVAGE", {}), ["v_set_flight_mode", "v_operator_mode_cycle_forward"]),
+    ("already flying: no stepping", flight_button("NAVIGATION", "FLIGHT", {}), ["v_set_flight_mode"]),
+]:
+    failed += got != want
+    print("PASS " if got == want else "FAIL ", name, "" if got == want else got)
 sys.exit(bool(failed))

@@ -116,7 +116,8 @@ press, or a page to show. Two or three clear words work best; single short words
 | Panel, touch and buttons | On the real panel, with made-up game data |
 | Flying with it: Flight, Ship and Pilot pages, SCM and NAV, a quantum jump, landing gear, VTOL, doors, missile and scan modes, the helmet light | In LIVE 5.0.205, one evening in a Constellation Centaurus |
 | Combat opening by itself when you fire or get hit, the Turret tab, the corner button | **Not in the game yet.** Only with made-up data and recorded flights |
-| Mining and salvage ships, ground vehicles, docking, eject | **Not in the game yet** |
+| Mining and salvage buttons, eject | In the game, in a Gatac Hyun: it accepted every mining and salvage button we pressed |
+| Ground vehicles, docking | **Not in the game yet** |
 | Voice commands | In the game: several, spoken on foot and from the pilot seat. The rest with recorded voices on the real panel. Words that sound like "Computer", such as "commuter", can still set it off |
 | Wi-Fi | In the game: unplugged the cable, used buttons over Wi-Fi, plugged it back in. About 14 ms there and back |
 | Sounds | Heard on the real panel in the game. The timing was checked against made-up flights and recordings of a real fight |

@@ -101,6 +101,7 @@ class Hub:
         self.notes: deque = deque(maxlen=10)  # short messages for the panel
         self.check: LiveCheck | None = None
         self.helmet = HelmetLog(None)
+        self.pressed = 0
         self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
         self.contract: tuple[int, dict] | None = None  # (revision, details) as last sent
 
@@ -222,10 +223,30 @@ class Hub:
                 asyncio.ensure_future(ws.send_str(text))
 
     async def trigger(self, name: str, hold_ms: int | None) -> dict:
-        result = await self.send_action(name, hold_ms)
+        self.pressed += 1
+        result = await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
         if self.check:
             self.check.press(name, result)
         return result
+
+    async def flight_mode(self) -> dict:
+        """Back from mining, salvage or scan mode to plain flying. The game only has its flight mode in NAV; in SCM it answers
+        OK to the action and does nothing (seen live 12-23), because guns mode is the plain one there."""
+        master = ((self.state["vehicle"] or {}).get("state") or {}).get("master_mode") or {}
+        scm = str(master.get("mode", "")).endswith("_SCM")
+        before, count = self.operator_mode(), self.pressed
+        result = await self.send_action("v_set_guns_mode" if scm else "v_set_flight_mode", None)
+        if result["status"] == "OK" and before.endswith(("_MINING", "_SALVAGE", "_SCANNING")):
+            self.stepping = asyncio.create_task(self.step_out(before, count))
+        return result
+
+    async def step_out(self, before: str, count: int) -> None:
+        await asyncio.sleep(1)
+        if self.operator_mode() == before and self.pressed == count:  # that did nothing either: step on, as the mode button does
+            await self.send_action("v_operator_mode_cycle_forward", None)
+
+    def operator_mode(self) -> str:
+        return str(((self.state["actor"] or {}).get("state") or {}).get("operator_mode", ""))
 
     async def send_action(self, name: str, hold_ms: int | None) -> dict:
         if self.mock:

@@ -47,6 +47,8 @@ Seen in LIVE 5.0.205:
 - Helmet on or off is not sent. `bridge/helmet.py` reads it from the game's `Game.log`, which lists every item you put on
   or move.
 - There is no direct missile mode action, so the panel's mode button steps with `v_operator_mode_cycle_forward`.
+- `v_set_flight_mode` answers OK but does nothing in SCM: FLIGHT has only ever shown up in NAV, and guns mode (COMBAT) is the
+  plain mode in SCM (12-23). So the bridge sends `v_set_guns_mode` for it there.
 - Weapon settings are refused (FILTERED) in scan mode, scan buttons work only in scan mode, and VTOL needs the engines on.
 - Which tabs the panel shows is decided in `bridge/tabs.py` from your seat, the ship's mode, shots and hits.
   `tools/tabs_test.py` checks it. The corner button (`@role`) sets who the tabs are for; it is not a game action.
@@ -58,6 +60,7 @@ Seen in LIVE 5.0.205:
   `v_toggle_qdrive_engagement`; whether that opens a jump point hasn't been tried. Opening one and flying through (Nyx to Stanton, 12-23) sent no event and
   `quantum_travel` stayed IDLE; only the quantum fuel fell, for about 75 seconds.
 - Not sent: pitch and roll, rock and laser values, cargo. Scanning ore with a Constellation sent nothing about the rock (12-22).
+  Neither did 19 minutes in mining mode in a Hyun (12-23): the schema has mining and scanning only as names of modes.
 - Door locks: `v_toggle_all_doorlocks`, `v_lock_all_doors` and `v_unlock_all_doors` all answer OK, but `lock_state`
   stayed UNLOCKED (12-22, Constellation Centaurus). Whether the doors really lock is not known.
 - `intoxication_level` is a whole number, not the percentage: 0 while the game showed 35%, then 1 at about 50%, when vision went
