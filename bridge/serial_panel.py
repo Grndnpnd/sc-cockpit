@@ -62,8 +62,9 @@ DEFAULT_ACCENT = 0x3FD0E6
 SHIPS = Path(__file__).resolve().parent.parent / "assets" / "ships" / "panel"
 PIECE = 1500  # bytes of picture per message; the same number is in the panel's main.cpp
 DANGER = re.compile(r"eject|self_destruct|emergency_exit|jettison")
-CUTS = re.compile(r"^v_power_(toggle|set_off|toggle_thrusters|set_thrusters_off)$")  # can stop the engines in the air
+CUTS = re.compile(r"^v_power_(toggle|set_off|(toggle|set)_(thrusters|shields|weapons)(_off)?)$")  # can leave you helpless in the air
 WORK = ("mining", "salvage")
+SYSTEMS = {"coolers": "coolers", "life_support": "life support", "sensors": "sensors"}  # only shown when one goes off
 GUNS_OFF = ("missile", "scanning", *WORK)
 IDLE_AFTER, MENU_AFTER = 60, 300  # seconds without a game, or at its menu, until the panel gets its moving stars and dims
 OFF, GREEN, AMBER, RED = 0, 1, 2, 3
@@ -126,6 +127,35 @@ JOBS = {"combat": "GUNS", "missile": "MISSILE", "scanning": "SCAN", "quantum nav
 def deployed(state) -> int:
     word = tail(state, "VEHICLE_COMPONENT_DEPLOYMENT_STATE_")
     return GREEN if word == "deployed" else AMBER if word in ("deploying", "retracting") else OFF
+
+
+def quantum(ship: dict, fuel, mode: str) -> list:
+    """What the quantum slider says: [the next thing to do, 1 if sliding does something now]. The game sends the
+    destination's name only during the jump, so calibration is what shows that you picked one."""
+    travel = ship.get("quantum_travel") or {}
+    drive = tail(travel.get("state"), "QUANTUM_TRAVEL_STATE_")
+    spool, aim = float(travel.get("spool_ratio") or 0), float(travel.get("calibration_ratio") or 0)
+    if not ship:
+        return ["NO SHIP", 0]
+    if drive == "traveling":
+        return ["SLIDE TO DROP OUT", 1]
+    if drive == "aligning":
+        return ["LINING UP", 1]
+    if not travel or fuel is None:
+        return ["NO QUANTUM DRIVE", 0]
+    if tail((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") != "navigation":
+        return ["SWITCH TO NAV FIRST", 0]
+    if fuel < 0.005:
+        return ["NO QUANTUM FUEL", 0]
+    if drive == "cooldown":
+        return ["COOLING DOWN", 0]
+    if spool < 0.995:
+        return [f"SPOOLING {100 * spool:.0f}%", 0]
+    if aim >= 0.995:
+        return ["SLIDE TO ENGAGE", 1]
+    if aim > 0:
+        return [f"CALIBRATING {100 * aim:.0f}%", 0]
+    return ["PICK A DESTINATION" if mode == "quantum navigation" else "SWITCH TO QT MODE", 0]
 
 
 def ship_jobs(snap: dict, buttons: dict, session: dict) -> list[str]:
@@ -220,13 +250,21 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
            "lc": 2 if live else 1 if status in ("connecting", "stalled") else 0,
            "v": int(bool(veh)), "a": int(bool(actor))}
     on_foot = tail(astate.get("locomotion"), "ACTOR_LOCOMOTION_STATE_").capitalize()
-    out["sh"] = plain(veh.get("name")) or (on_foot if actor else "At the menu" if live else "Game not running")
+    out["sh"] = plain(veh.get("name")) or (on_foot if actor else "At the menu" if live else "No game data")
     out["mk"] = plain(veh.get("manufacturer"))
     out["ac"] = ACCENTS.get((veh.get("class_name") or "").split("_")[0], DEFAULT_ACCENT)
     loc = astate.get("location") or {}
     places = [plain(p.get("display_name")) for p in loc.get("hierarchy") or [] if p.get("display_name")]
     out["lo"] = places[-1] if places else ""
     out["lp"] = " > ".join(places[:-1]) + (" - armistice" if loc.get("armistice_zone") else "")
+    if actor and loc:
+        out["zo"], out["lw"] = int(bool(loc.get("armistice_zone"))), plain((loc.get("jurisdiction") or {}).get("display_name"))
+    debug = (st.get("game") or {}).get("debug") or {}
+    if live and debug.get("server"):  # shown if you switch it on in the panel's settings
+        server, net = debug["server"], debug.get("network") or {}
+        frames, hitches = float(server.get("fps") or 0), int(server.get("hitch_count") or 0)
+        out["si"] = [f"SERVER {frames:.0f} FPS", f"{float(net.get('ping_ms') or 0):.0f} MS" + (f"  {hitches} HITCH" if hitches else ""),
+                      RED if frames < 5 else AMBER if frames < 10 else OFF]
     if astate.get("uec_balance") is not None:
         uec = int(astate["uec_balance"])
         start = session.setdefault("uec", uec) if session is not None else uec
@@ -246,7 +284,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         session.pop("left", None)
     elif session is not None and session.get("units"):  # firmware that can show another unit
         out["sp"], out["su"] = real(jump_speed(travel, game_time(snap), session), 1), "THOUSAND KM/S"
-    out["br"], out["bx"] = ratio(boost.get("reserves")), int(bool(boost.get("engaged")))
+    out["br"], out["bx"], out["bc"] = ratio(boost.get("reserves")), int(bool(boost.get("engaged"))), int(bool(boost.get("critical")))
     out["hd"], out["vs"] = real(ins.get("heading"), 1), real(ins.get("vertical_speed_indicator"), 1)
     # Altitude above sea level is only sent near a planet; otherwise show the radar's height above ground.
     # With no ground in reach the game sends the biggest number a float can hold: "ar" 2, IN SPACE on the panel.
@@ -256,33 +294,62 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     out["al"], out["ar"] = 0.0 if space else real(height, 1), 2 if space else int(radar and bool(veh))
     g = ins.get("g_meter") or {}
     out["g"], out["gp"] = real(g.get("current"), 2), real(g.get("max"), 2)
+    if out["gp"] > 30:  # a crash or a jump gate: over 200 g was sent, which is no news about your flying
+        out["gp"] = 0.0
+    power = veh.get("power") or {}
     for key, name in (("h2", "hydrogen_fuel"), ("qf", "quantum_fuel")):
-        if ins.get(name) is not None:  # no quantum drive fitted: the panel shows an empty tank
+        if ins.get(name) is not None and (key == "qf" or power.get("engines")):  # with the engines off the hydrogen reads empty
             out[key] = ratio(ins[name])
     qt = veh.get("quantum_travel") or {}
     out["vt"] = deployed(fstate.get("vtol"))
     out["qs"] = tail(qt.get("state"), "QUANTUM_TRAVEL_STATE_")
-    out["qd"] = plain((qt.get("destination") or {}).get("display_name")) or "No destination"
     out["sl"], out["cl"] = ratio(qt.get("spool_ratio")), ratio(qt.get("calibration_ratio"))
+    out["qd"] = plain((qt.get("destination") or {}).get("display_name")) or ("Destination set" if out["cl"] else "No destination")
+    out["qw"] = quantum(veh, out.get("qf"), job)
+    out["sd"] = int(bool((veh.get("master_mode") or {}).get("spooled")))
+    ground = ins.get("radar_altitude")
+    out["ld"], out["rh"] = int(bool(fstate.get("is_landed"))), real(ground, 1) if ground is not None and abs(float(ground)) < 1e30 else 1e9
     if qt.get("eta_seconds") is not None:
         minutes, seconds = divmod(round(qt["eta_seconds"]), 60)
         out["qe"] = f"{minutes}:{seconds:02d}"
 
     # ship
+    def calm(key, level):
+        """The lights stay dark while all is well. In flight the game keeps several green, and WPN, SHLD and RADR amber."""
+        flying = power.get("engines") and not fstate.get("is_landed")
+        if key == "wpn":
+            return level if level == RED and ready < len(guns) else OFF
+        if key == "shld":
+            off = flying and mode == "scm" and not power.get("shield_generators")
+            return level if level & 3 == RED else AMBER if off or mode == "scm" and level == AMBER and ratio((veh.get("shields") or {}).get("level")) < 0.6 else OFF
+        if key == "cool":  # the game never lights this one
+            return AMBER if {"coolers", "life_support"} & set(missing) else OFF
+        if key == "radr":
+            return AMBER if "sensors" in missing else level if level & 3 == RED else OFF
+        if key == "thr" and jumping:  # it reports a fault all through every jump
+            return OFF
+        return level if level & 3 > GREEN else OFF
+
     def annunciator(key):
         word = tail((veh.get("annunciators") or {}).get(key), "ANNUNCIATOR_STATE_")
         level = (GREEN if word == "nominal" else AMBER if word.startswith("minor") else
                  RED if word.startswith("major") else OFF)
         return level + (4 if word.endswith("flashing") else 0)
 
-    power, doors = veh.get("power") or {}, veh.get("doors") or {}
+    doors = veh.get("doors") or {}
     is_open = tail(doors.get("open_state"), "DOOR_OPEN_STATE_") == "opened"
     is_locked = tail(doors.get("lock_state"), "DOOR_LOCK_STATE_") == "locked"
     guns = weapons.get("weapons") or []
     ready = sum(bool(w.get("ready_to_fire")) for w in guns)
     gear, vtol = deployed(fstate.get("gear")), deployed(fstate.get("vtol"))
     lights = int(bool(veh.get("lights_enabled")))
-    out["an"] = [annunciator(k) for k in ANN_KEYS]
+    had = session.setdefault("had", {}).setdefault(veh.get("class_name"), set()) if session is not None and veh else set()
+    had |= {k for k in SYSTEMS if power.get(k)}  # some vehicles have no life support: that is not a fault
+    missing = [k for k in SYSTEMS if k in had and power.get("engines") and not power.get(k)]
+    out["of"] = [SYSTEMS[k] for k in missing]
+    out["an"] = [calm(k, annunciator(k)) for k in ANN_KEYS]
+    if "life_support" in missing and "coolers" not in missing:
+        out["l5"] = "LIFE"  # borrows the light of the coolers
     # RSI sends the faces as front, back, left, right. The panel draws them clockwise from the front.
     faces = [ratio(f) for f in ((veh.get("shields") or {}).get("faces") or [])[:6]]
     out["sf"] = [faces[i] for i in (0, 3, 1, 2)] if len(faces) == 4 else faces
@@ -359,9 +426,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     aim = weapons.get("settings") or {}
     lamps = {
         "guns": int(job == "combat"), "gimbal_lock": int(bool(aim.get("gimbals_locked"))),
-        "stagger": int(bool(aim.get("staggered_fire"))), "lag": int(bool(aim.get("use_lag_pips"))),
-        "single_pip": int(bool(aim.get("use_single_pips"))), "aim_lines": int(bool(aim.get("precision_lines"))),
-        "fade_pips": int(bool(aim.get("use_fading_pips"))), "big_ui": int(bool(aim.get("magnified_ui"))),
+        "stagger": int(bool(aim.get("staggered_fire"))),
         "night": int(bool((st.get("turret") or {}).get("light_amplification"))), "helmet": out.get("he", 0),
         "mining": int(job == "mining"), "salvaging": int(job == "salvage"), "scanning": int(job == "scanning"),
         "flying": int(job not in (*WORK, "scanning")),
@@ -382,6 +447,14 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         out["go"], out["ro"] = view["go"], view["role"].upper()
         out["kl"], out["jl"] = ([lamps.get(b.get("lamp"), 0) for b in (extra or {}).get(k, ())] for k in ("combat", "job"))
     return out
+
+
+def warn(values: dict, callouts: Callouts) -> None:
+    """Adds the warning to show, if any."""
+    if callouts.banner:
+        values["wa"] = callouts.banner
+    if callouts.note:
+        values["bn"] = callouts.note
 
 
 def find_ship(class_name: str) -> str:
@@ -677,7 +750,8 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, *button_messages({"tools": tools}, self.sent_actions))
             values = digest(snap, self.buttons, self.session, tools, view, extra)
             self.shown_tabs = {t[0] for t in values.get("tb", ())}
-            sounds = [{"t": "snd", "n": name} for name in self.callouts.update(values)] if self.can_talk else []
+            sounds = [{"t": "snd", "n": name} for name in self.callouts.update(values) if self.can_talk]
+            warn(values, self.callouts)
             await asyncio.to_thread(self.write, values, *sounds)
             flying = ((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or ""
             ship = find_ship(flying) if flying else self.sent_ship or "generic"

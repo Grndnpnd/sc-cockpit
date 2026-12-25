@@ -46,6 +46,8 @@ LINES = {
     "missile_warning": "Warning. Missile.", "missile_lock": "Missile lock.",
     "fuel_low": "Hydrogen fuel low.", "quantum_fuel_low": "Quantum fuel low.",
     "oxygen_low": "Warning. Oxygen low.", "no_air": "Warning. Helmet off. No air outside.",
+    "zone_in": "Entering armistice zone.", "zone_out": "Leaving armistice zone.",
+    "law_new": "New jurisdiction.", "law_none": "Entering ungoverned space.",
     "contract_done": "Contract complete.", "welcome": "Welcome aboard.",
     "battery_low": "Panel battery low.",
     "say_again": "Say again?", "unable": "Unable to comply.",
@@ -73,6 +75,8 @@ BLIPS = {  # name: (sound, loudness)
     "error": (join(tone(330, 110, None, .5, .5), 45, tone(262, 170, None, .7, .5)), 0.55),
     "arm": (join(tone(880, 70, None, .5, .4), 50, tone(880, 70, None, .5, .4)), 0.5),
     "wake": (join(tone(990, 50, None, .6, .2), tone(1480, 90, None, .9, .2)), 0.45),
+    "boost_low": (join(tone(1180, 60, None, .5, .3), 30, tone(940, 60, None, .5, .3), 30, tone(700, 110, None, .7, .3)), 0.5),
+    "spooled": (join(tone(700, 60, 1050, .5, .2), 20, tone(1400, 110, None, .9, .2)), 0.4),
     "missed": (join(tone(740, 70, None, .6, .2), tone(520, 120, None, .9, .2)), 0.42),
 }
 

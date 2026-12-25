@@ -8,6 +8,7 @@
 
 #include "battery.h"
 #include "link.h"
+#include "settings.h"
 #include "sound.h"
 #include "widgets.h"
 
@@ -21,7 +22,11 @@ static int s_order[PAGES], s_tabN, s_current = -1, s_before = -1;
 static bool s_picked;  // you chose a tab yourself: shooting or a hit must not take it away
 static uint32_t s_toastAt, s_toastFor;
 static BatteryPill s_pill[2];  // on the gear button, and on the one of the starfield
-static Text s_link, s_ship, s_maker, s_place, s_path, s_uec, s_toastText, s_offlineText;
+static lv_obj_t *s_alert;  // a warning over the ship's name and place, or a line over the place, on every page
+static Text s_alertTop, s_alertSub;
+static int s_alertLevel = -1, s_tabsX = 668;
+static uint32_t s_movedAt;  // when the page last changed by itself
+static Text s_link, s_ship, s_maker, s_place, s_path, s_server, s_serverSub, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
     s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_resetG;
 
@@ -41,8 +46,9 @@ static lv_obj_t *s_ring, *s_part[3], *s_badge[3], *s_stern;
 static uint32_t s_sternAt;  // the engines were tapped once: waiting for the second tap
 static Glide s_face[6];
 static int s_faces;
+static lv_obj_t *s_modeFrame;
 static bool s_tools;  // mining or salvage buttons are standing in for the right-hand switches
-static bool s_hit, s_enginesOn, s_lightsOn, s_aboard;
+static bool s_gunsOn, s_hit, s_enginesOn, s_lightsOn, s_aboard;
 static float s_thrust;
 static Text s_hull, s_guns, s_decoy, s_noise, s_cornerName[3];
 // combat, and the mining / salvage / scan tab
@@ -59,6 +65,8 @@ static int s_conEnds = -1;
 static uint32_t s_conEndsAt;
 
 static const char *LAMP_NAMES[] = {"PWR", "WPN", "THR", "SHLD", "COOL", "QDRV", "RADR", "PROX", "HIT", "MISL"};
+
+static void toast(const char *text, uint32_t color, uint32_t edge, uint32_t ms);
 
 static void sternDisarm() {
   if (!s_sternAt) return;
@@ -81,12 +89,38 @@ void uiPage(int page) {
   }
 }
 
+static void autoPage(int page) {
+  if (page == s_current) return;
+  uiPage(page);
+  s_movedAt = millis();
+}
+
+void uiPick(int page) {
+  s_picked = true;
+  uiPage(page);
+}
+
 static bool hasTab(int page) {
   for (int i = 0; i < s_tabN; i++) if (s_order[i] == page) return true;
   return false;
 }
 
-// [[page, name, icon], ...]: four or five tabs. The balance and the place make room for the fifth.
+// The place, and the server's speed if you switched that on, share what the tabs leave.
+static void layTop() {
+  static int was = -1;
+  int now = s_tabsX * 2 + g_set.server;
+  if (now == was) return;
+  was = now;
+  int w = s_tabsX - 8 - 306 - (g_set.server ? 132 : 0);
+  for (Text *t : {&s_place, &s_path}) lv_obj_set_width(t->o, w);
+  for (Text *t : {&s_server, &s_serverSub}) {
+    lv_obj_set_x(t->o, s_tabsX - 8 - 126);
+    hide(t->o, !g_set.server);
+  }
+  s_alertLevel = -1;  // its width follows too
+}
+
+// [[page, name, icon], ...]: four or five tabs, against the right edge. The place makes room for the fifth.
 static bool setTabs(JsonArrayConst list) {
   static std::string shown;
   std::string now;
@@ -105,9 +139,7 @@ static bool setTabs(JsonArrayConst list) {
     s_navIcon[page].set(t[2] | "");
     hide(s_nav[page], false);
   }
-  lv_obj_set_width(s_place.o, x - 122 - 306);
-  lv_obj_set_width(s_path.o, x - 122 - 306);
-  lv_obj_set_x(s_uec.o, x - 122);
+  s_tabsX = x;
   return true;
 }
 
@@ -160,7 +192,13 @@ static void buildTop(lv_obj_t *scr) {
   s_maker.o = label(t, 156, 28, 146, &ox14, MUTED);
   s_place.o = label(t, 306, 5, 232, &ox20, TEXT);
   s_path.o = label(t, 306, 28, 232, &ox14, MUTED);
-  s_uec.o = label(t, 540, 14, 116, &ox20, AMBER, "", LV_TEXT_ALIGN_RIGHT);
+  s_server.o = label(t, 534, 7, 126, &ox14, MUTED, "", LV_TEXT_ALIGN_RIGHT);
+  s_serverSub.o = label(t, 534, 27, 126, &ox14, MUTED, "", LV_TEXT_ALIGN_RIGHT);
+  s_alert = box(t, 156, 3, 200, 41, 0x7A1414, 4);
+  border(s_alert, RED, 2);
+  s_alertTop.o = label(s_alert, 0, 4, 200, &ox30, WHITE, "", LV_TEXT_ALIGN_CENTER);
+  s_alertSub.o = label(s_alert, 0, 22, 200, &ox14, TEXT, "", LV_TEXT_ALIGN_CENTER);
+  hide(s_alert, true);
   static const char *NAMES[] = {"FLIGHT", "SHIP", "PILOT", "ALL", "COMBAT", ""}, *ICONS[] = {IC_SPEED, IC_ENGINE, IC_PERSON, IC_TUNE, IC_AIM, ""};
   for (int i = 0; i < PAGES; i++) {
     lv_obj_t *b = s_nav[i] = box(t, 668 + i * 89, 4, 85, 40, CELL, 4);
@@ -200,6 +238,27 @@ static void limitButtons(lv_obj_t *p, int n, int left = 312, int right = 632, in
   s_limitDown[n].assign("v_ifcs_speed_limiter_down", "LIMIT -", FLAG_HOLD, "");
   s_limitUp[n].make(p, right, y, w, h, LOOK_TEXT);
   s_limitUp[n].assign("v_ifcs_speed_limiter_up", "LIMIT +", FLAG_HOLD, "");
+}
+
+// A touch within 0.4 s after the page changed by itself was meant for what was there before. It only counts if the
+// same button was in the same place, as most are on Flight and Combat.
+bool strayTouch(const Button *b) {
+  if (millis() - s_movedAt > 400 || s_before < 0) return false;
+  struct Set { int page; Button *b; int n; };
+  static const Set SETS[] = {{FLIGHT, s_flightBtn, FLIGHT_N}, {COMBAT, s_combatBtn, COMBAT_N}, {JOB, s_jobBtn, JOB_N}, {SHIP, s_toolBtn, TOOL_N}, {SHIP, s_shipBtn, SHIP_N},
+                             {FLIGHT, &s_mode[0], 1}, {COMBAT, &s_mode[1], 1}, {JOB, &s_mode[2], 1}, {FLIGHT, &s_job[0], 1}, {COMBAT, &s_job[1], 1}, {JOB, &s_job[2], 1},
+                             {FLIGHT, &s_limitDown[0], 1}, {JOB, &s_limitDown[1], 1}, {FLIGHT, &s_limitUp[0], 1}, {JOB, &s_limitUp[1], 1}};
+  lv_area_t now, old;
+  bool here = false;
+  lv_obj_get_coords(b->o, &now);
+  for (const Set &s : SETS)
+    for (int i = 0; i < s.n; i++) {
+      here |= &s.b[i] == b && s.page == s_current;
+      if (s.page != s_before || s.b[i].name != b->name) continue;
+      lv_obj_get_coords(s.b[i].o, &old);
+      if (abs(old.x1 - now.x1) < 20 && abs(old.y1 - now.y1) < 20) return false;
+    }
+  return here;
 }
 
 // ---------- FLIGHT ----------
@@ -327,6 +386,18 @@ static void onStern(lv_event_t *e) {
   hide(s_stern, false);
 }
 
+// The guns on the ship: on with one tap, off with two, like their switch.
+static void onGuns(lv_event_t *) {
+  static uint32_t first;
+  if (!s_gunsOn) press(switchOn("v_power_toggle_weapons"));
+  else if (first && millis() - first < 3000) { first = 0; press("v_power_toggle_weapons"); }
+  else {
+    first = max<uint32_t>(millis(), 1);
+    soundPlay("arm");
+    toast("Tap again to switch the weapons off", AMBER, AMBER, 3000);
+  }
+}
+
 static lv_obj_t *badge(lv_obj_t *p, int y, const char *icon, const char *action) {
   lv_obj_t *b = box(p, RING / 2 - 21, y, 42, 42, 0x061014, 21);
   lv_obj_set_style_bg_opa(b, LV_OPA_80, 0);
@@ -337,7 +408,7 @@ static lv_obj_t *badge(lv_obj_t *p, int y, const char *icon, const char *action)
   lv_obj_set_style_text_font(l, &ic20, 0);
   lv_label_set_text(l, icon);
   lv_obj_center(l);
-  lv_obj_add_event_cb(b, onPart, LV_EVENT_CLICKED, (void *)action);
+  lv_obj_add_event_cb(b, action ? onPart : onGuns, LV_EVENT_CLICKED, (void *)action);
   return b;
 }
 
@@ -374,7 +445,7 @@ static void buildShip(lv_obj_t *p) {
   label(s_stern, 0, 30, 300, &ox20, WHITE, "TAP AGAIN", LV_TEXT_ALIGN_CENTER);
   label(s_stern, 0, 58, 300, &ox16, WHITE, "to cut the engines", LV_TEXT_ALIGN_CENTER);
   hide(s_stern, true);
-  s_badge[0] = badge(s_ring, 176, IC_GUN, "v_power_toggle_weapons");
+  s_badge[0] = badge(s_ring, 176, IC_GUN, nullptr);
   s_badge[1] = badge(s_ring, 249, IC_DOOR, "v_toggle_all_doors");
   s_badge[2] = badge(s_ring, 322, IC_GEAR, "v_toggle_landing_system");
 
@@ -385,13 +456,18 @@ static void buildShip(lv_obj_t *p) {
   limitButtons(p, 2, 232, 720, 440, 72, 42);
   for (Button *b : {&s_limitDown[2], &s_limitUp[2]}) lv_obj_set_ext_click_area(b->o, 8);
   for (int i = 0; i < SHIP_N; i++) s_shipBtn[i].make(p, i < 5 ? 8 : 804, 8 + (i % 5) * 88, 212, 80, LOOK_SWITCH);
+  // The four modes stand apart in a frame: tapping one changes what the eight below it do.
+  s_modeFrame = box(p, 799, 3, 222, 150, 0x0A171C, 9);
+  border(s_modeFrame, 0x2F6474);
+  lv_obj_remove_flag(s_modeFrame, LV_OBJ_FLAG_CLICKABLE);
+  hide(s_modeFrame, true);
   for (int i = 0; i < TOOL_N; i++) {
-    s_toolBtn[i].make(p, 804 + (i % 2) * 108, 8 + (i / 2) * 73, 104, 67, LOOK_ICON);
+    s_toolBtn[i].make(p, 804 + (i % 2) * 108, 8 + (i / 2) * 73 + (i < 4 ? 0 : 5), 104, 67, LOOK_ICON);
     hide(s_toolBtn[i].o, true);
   }
   for (int i = 0; i < 10; i++) {  // warning lights under the switches: three, then two
     int k = i % 5, x0 = i < 5 ? 8 : 804;
-    s_lamp[1][i].make(p, x0 + (k < 3 ? k * 72 : (k - 3) * 108), 450 + (k / 3) * 48, k < 3 ? 68 : 104, 44, LAMP_NAMES[i]);
+    s_lamp[1][i].make(p, x0 + (k < 3 ? k * 72 : (k - 3) * 108), 452 + (k / 3) * 48, k < 3 ? 68 : 104, 44, LAMP_NAMES[i]);
   }
 }
 
@@ -409,12 +485,12 @@ static void buildCombat(lv_obj_t *p) {
   s_noise2 = corner(s, 170, 322, "NOISE", LV_TEXT_ALIGN_RIGHT);
 
   lv_obj_t *weapons = card(p, 308, 8, 408, 326, "WEAPONS");
-  s_banner = box(weapons, 12, 36, 384, 88, 0x3A2A08, 6);  // missile mode, or anything else the bridge wants up there
-  border(s_banner, AMBER, 2);
-  s_bannerTop.o = label(s_banner, 0, 12, 380, &ox30, AMBER, "", LV_TEXT_ALIGN_CENTER);
-  s_bannerSub.o = label(s_banner, 0, 54, 380, &ox16, TEXT, "", LV_TEXT_ALIGN_CENTER);
-  hide(s_banner, true);
   lv_obj_t *g = s_gunList = box(weapons, 0, 36, 404, 285, PANEL);
+  s_banner = box(weapons, 10, 226, 388, 92, 0x3A2A08, 6);  // a warning, or why the guns do not fire. The guns above it never move
+  border(s_banner, AMBER, 2);
+  s_bannerTop.o = label(s_banner, 0, 13, 384, &ox30, AMBER, "", LV_TEXT_ALIGN_CENTER);
+  s_bannerSub.o = label(s_banner, 0, 55, 384, &ox16, TEXT, "", LV_TEXT_ALIGN_CENTER);
+  hide(s_banner, true);
   lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, 0);
   for (int i = 0; i < 5; i++) {
     int y = i * 57;
@@ -460,13 +536,17 @@ static void buildJob(lv_obj_t *p) {
   }
 }
 
+static void tall(Button &b, int h) {
+  lv_obj_set_height(b.o, h);
+  lv_obj_align(b.icon, LV_ALIGN_TOP_MID, 0, (h - 58) / 2);
+  lv_obj_align(b.text, LV_ALIGN_BOTTOM_MID, 0, -(h - 58) / 2);
+}
+
 static void layJob(int n) {  // eight buttons or fewer fill two rows instead of three
   int h = n > 8 ? 102 : 157;
   for (int i = 0; i < JOB_N; i++) {
     lv_obj_set_y(s_jobBtn[i].o, 8 + (i / 4) * (h + 8));
-    lv_obj_set_height(s_jobBtn[i].o, h);
-    lv_obj_align(s_jobBtn[i].icon, LV_ALIGN_TOP_MID, 0, (h - 66) / 2);
-    lv_obj_align(s_jobBtn[i].text, LV_ALIGN_BOTTOM_MID, 0, -(h - 66) / 2);
+    tall(s_jobBtn[i], h);
   }
 }
 
@@ -591,7 +671,7 @@ void uiActionsEnd() {
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 42, 0);
     lv_obj_add_event_cb(t, onTab, LV_EVENT_CLICKED, (void *)i);
   }
-  if (!known) s_tab = s_cats.empty() ? "" : s_cats[0].name;
+  if (!known || s_current != ALL) s_tab = s_cats.empty() ? "" : s_cats[0].name;
   paintTabs();
   drawGrid();
 }
@@ -609,7 +689,8 @@ void uiButtons(const char *page, JsonArrayConst list) {
     if (i < n) b[i++].assign(a[0] | "", a[1] | "", a[2] | 0, a[3] | "");
   for (; i < n; i++) b[i].assign("", "", 0, "");
   if (*page == 'j') layJob(list.size());
-  if (*page == 't') s_tools = list.size() > 0;
+  if (*page == 'c') for (i = 0; i < 8; i++) tall(s_combatBtn[i], list.size() > 8 ? 66 : 137);  // a turret has one row
+  if (*page == 't') { s_tools = list.size() > 0; hide(s_modeFrame, !s_tools); }
   for (i = SHIP_N / 2; i < SHIP_N; i++) hide(s_shipBtn[i].o, s_tools || s_shipBtn[i].name.empty());
 }
 
@@ -664,7 +745,8 @@ static void setHelmet(int h) {  // 0 not sure, 1 on, 2 off with air to breathe, 
 
 static void setFlight(JsonObjectConst s, bool ship) {
   char t[32];
-  for (Button &b : s_mode) retitle(b, s["mm"] | "-");
+  bool spooling = ship && !(s["sd"] | 1);  // the ship is still changing between SCM and NAV
+  for (Button &b : s_mode) { retitle(b, s["mm"] | "-"); b.lamp(spooling ? 2 : 0); }
   for (Button &b : s_job) retitle(b, s["om"] | "-");
   s_dial.speed.target = s["sp"] | 0.0f;
   s_dial.unit = s["su"] | "";
@@ -701,7 +783,8 @@ static void setFlight(JsonObjectConst s, bool ship) {
   s_warp.spool.target = s["sl"] | 0.0f;
   s_warp.cal.target = s["cl"] | 0.0f;
   s_warp.speed.target = traveling ? 3.5f : aligning ? 0.7f : 0;
-  s_engage.text.set(traveling ? "SLIDE TO DROP OUT" : "SLIDE TO ENGAGE");
+  JsonArrayConst why = s["qw"];  // [the next step, sliding works now]
+  s_engage.set(why[0] | (traveling ? "SLIDE TO DROP OUT" : "SLIDE TO ENGAGE"), why[1] | 1);
 }
 
 static void setShip(JsonObjectConst s, bool ship) {
@@ -719,6 +802,7 @@ static void setShip(JsonObjectConst s, bool ship) {
   s_thrust = s_dial.boosting ? 1 : constrain(s_dial.speed.target / max(s_dial.top.target, 1.0f), 0.0f, 1.0f);
   int guns = sx[2] | 0, doors = sx[3] | 0, gear = sx[4] | 0;
   s_lightsOn = sx[1] | 0;
+  s_gunsOn = guns > 0;
   s_aboard = ship;
   light(s_badge[0], guns == 2 ? AMBER : guns == 1 ? TEXT : 0x4A6270);
   light(s_badge[1], doors ? AMBER : 0x4A6270);
@@ -751,9 +835,10 @@ static void setCombat(JsonObjectConst s, bool ship) {
   char t[24];
   float shield = s["sv"] | 0.0f, hull = s["hu"] | 0.0f, fuel = s["h2"] | -1.0f;
   snprintf(t, sizeof t, "%.0f%%", shield * 100);
+  bool charged = s["so"] | 0;  // nothing in them because they are switched off is no alarm
   for (Text *x : {&s_shield2, &s_tile[4]}) {
     x->set(ship ? t : "-");
-    x->tint(!ship || shield <= 0 ? DIM : shield < 0.3f ? RED : shield < 0.6f ? AMBER : WHITE);
+    x->tint(!ship || (shield <= 0 && !charged) ? DIM : shield < 0.3f ? RED : shield < 0.6f ? AMBER : WHITE);
   }
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
   for (Text *x : {&s_hull2, &s_tile[3]}) {
@@ -761,21 +846,27 @@ static void setCombat(JsonObjectConst s, bool ship) {
     x->tint(!ship ? DIM : hull < 0.3f ? RED : hull < 0.6f ? AMBER : WHITE);
   }
   fill(s_hullBar, ship ? hull : 0, hull < 0.3f ? RED : hull < 0.6f ? AMBER : GREEN);
-  fill(s_boostBar, s_dial.boost.target, s_dial.boosting ? AMBER : GREEN);
+  fill(s_boostBar, s_dial.boost.target, s_dial.boost.target < 0.3f ? RED : s_dial.boosting ? AMBER : GREEN);
   s_decoy2.set(s["cd"] | "-");
   s_noise2.set(s["cn"] | "-");
   snprintf(t, sizeof t, "%.0f%%", fuel * 100);
   s_tile[5].set(fuel >= 0 ? t : "-");
 
-  JsonArrayConst note = s["bn"];  // [headline, explanation] over the guns, which move down for it
+  // [headline, explanation, level]: a warning first, else why the guns are off. It covers the last guns of a long list.
+  JsonArrayConst note = ((s["wa"][2] | 0) & 3) == 3 ? s["wa"] : s["bn"];
   hide(s_banner, note.isNull());
   s_bannerTop.set(note[0] | "");
   s_bannerSub.set(note[1] | "");
-  int top = note.isNull() ? 36 : 140;
-  if (lv_obj_get_style_y(s_gunList, LV_PART_MAIN) != top) {
-    lv_obj_set_y(s_gunList, top);
-    lv_obj_set_height(s_gunList, 321 - top);
+  static int looks = -1;
+  int level = (note[2] | 2) & 3;
+  if (level != looks) {
+    looks = level;
+    s_bannerTop.tint(level == 3 ? WHITE : AMBER);
+    lv_obj_set_style_bg_color(s_banner, C(level == 3 ? 0x7A1414 : 0x3A2A08), 0);
+    lv_obj_set_style_border_color(s_banner, C(level == 3 ? RED : AMBER), 0);
   }
+  int rows = note.isNull() ? 285 : 171;
+  if (lv_obj_get_style_height(s_gunList, LV_PART_MAIN) != rows) lv_obj_set_height(s_gunList, rows);
   JsonArrayConst guns = s["gl"];  // [name, maker, ready, powered, all, in the group you fire, status]
   for (int i = 0; i < 5; i++) {
     JsonArrayConst g = guns[i];
@@ -832,6 +923,28 @@ static void setPilot(JsonObjectConst s) {
   for (int i = 0; i < 5; i++) s_event[i].set(ev[i] | (i ? "" : "Nothing yet"));
 }
 
+// [headline, more, level]: red goes over the ship and place, in big letters; amber and green are news, over the place only.
+static void setAlert(JsonArrayConst a) {
+  int level = a.isNull() ? 0 : a[2] | 2;
+  bool big = (level & 3) == 3, seen = level && !(s_current == COMBAT && big);  // Combat has its own, larger
+  hide(s_alert, !seen);
+  if (!seen) { s_alertLevel = 0; return; }
+  if (level != s_alertLevel) {
+    s_alertLevel = level;
+    int x = big ? 156 : 300, w = s_tabsX - 8 - x;
+    lv_obj_set_x(s_alert, x);
+    for (lv_obj_t *o : {s_alert, s_alertTop.o, s_alertSub.o}) lv_obj_set_width(o, o == s_alert ? w : w - 4);
+    lv_obj_set_style_text_font(s_alertTop.o, big ? &ox30 : &ox16, 0);
+    lv_obj_set_y(s_alertTop.o, big ? 4 : 2);
+    hide(s_alertSub.o, big);
+    lv_obj_set_style_bg_color(s_alert, C(big ? 0x7A1414 : (level & 3) == 2 ? 0x3A2A08 : 0x0B1E14), 0);
+    lv_obj_set_style_border_color(s_alert, C(big ? RED : (level & 3) == 2 ? AMBER : 0x24633E), 0);
+    s_alertTop.tint(big ? WHITE : (level & 3) == 2 ? AMBER : GREEN);
+  }
+  s_alertTop.set(a[0] | "");
+  s_alertSub.set(a[1] | "");
+}
+
 void uiState(JsonObjectConst s) {
   hide(s_offline, true);
   setAccent(s["ac"] | 0x3FD0E6);
@@ -854,13 +967,16 @@ void uiState(JsonObjectConst s) {
   s_maker.set(s["mk"] | "");
   s_place.set(s["lo"] | "");
   s_path.set(s["lp"] | "");
-  s_uec.set(s["ue"] | "");
+  JsonArrayConst server = s["si"];  // [speed, ping, level]
+  s_server.set(server[0] | "NO SERVER DATA");
+  s_serverSub.set(server[1] | "");
+  s_server.tint((server[2] | 0) == 3 ? RED : (server[2] | 0) == 2 ? AMBER : MUTED);
 
   // Sitting down brings up Flight, getting up brings up Pilot. The All page is left alone.
   bool ship = s["v"] | 0, actor = s["a"] | 0;
   JsonArrayConst tabs = s["tb"], go = s["go"];  // go: [number, page, may overrule your own pick]
   if (tabs.isNull()) {  // a bridge from before the tabs
-    if (seat >= 0 && ship != (seat == 1) && s_current != ALL && actor) uiPage(ship ? FLIGHT : PILOT);
+    if (seat >= 0 && ship != (seat == 1) && s_current != ALL && actor) autoPage(ship ? FLIGHT : PILOT);
   } else {
     static int went = 0;
     int number = go[0] | 0, page = go[1] | 0;
@@ -869,17 +985,22 @@ void uiState(JsonObjectConst s) {
     if (number != went) {
       went = number;
       if (firm && !(s_picked && page == s_current)) s_picked = false;  // already there by your own pick: still yours
-      if (!s_picked && s_current != ALL && hasTab(page)) uiPage(page);
+      if (!s_picked && s_current != ALL && hasTab(page)) autoPage(page);
     }
     // The tab you were on is gone: back to the one before it.
-    if (changed && !hasTab(s_current)) uiPage(hasTab(s_before) ? s_before : s_order[0]);
+    if (changed && !hasTab(s_current)) autoPage(hasTab(s_before) ? s_before : hasTab(FLIGHT) ? FLIGHT : s_order[0]);
   }
+  layTop();
+  setAlert(s["wa"]);
   seat = ship;
   s_role.set(s["ro"] | "");
 
   JsonArrayConst an = s["an"], fl = s["ql"], wl = s["wl"], tl = s["tl"], kl = s["kl"], jl = s["jl"];
   for (int i = 0; i < 10; i++)
-    for (auto &set : s_lamp) set[i].set(an[i] | 0);
+    for (auto &set : s_lamp) {
+      set[i].set(an[i] | 0);
+      if (i == 4) set[i].text.set(s["l5"] | LAMP_NAMES[i]);
+    }
   for (int i = 0; i < FLIGHT_N; i++) s_flightBtn[i].lamp(fl[i] | 0);
   for (int i = 0; i < SHIP_N; i++) s_shipBtn[i].lamp(wl[i] | 0);
   for (int i = 0; i < TOOL_N; i++) s_toolBtn[i].lamp(tl[i] | 0);
@@ -896,6 +1017,7 @@ static void toast(const char *text, uint32_t color, uint32_t edge, uint32_t ms) 
   s_toastText.set(text);
   s_toastText.tint(color);
   lv_obj_set_style_border_color(s_toast, C(edge), 0);
+  lv_obj_set_y(s_toast, lv_obj_has_flag(s_alert, LV_OBJ_FLAG_HIDDEN) ? 4 : TOP_H + 4);  // never over a warning
   lv_obj_move_foreground(s_toast);
   hide(s_toast, false);
   s_toastAt = millis();
@@ -1028,6 +1150,7 @@ static void slowTick(lv_timer_t *) {  // 4 times a second
   if (s_sternAt && millis() - s_sternAt > 3000) sternDisarm();
   for (auto &set : s_lamp)
     for (Lamp &l : set) l.blink(n & 1);
+  if (s_alertLevel > 4) lv_obj_set_style_bg_color(s_alert, C(n & 1 ? 0xB51D1D : 0x7A1414), 0);
   if (s_toastAt && millis() - s_toastAt > s_toastFor) {
     s_toastAt = 0;
     hide(s_toast, true);

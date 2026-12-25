@@ -17,6 +17,7 @@ static const int SHIP_SIZE = 472, SHIP_BYTES = SHIP_SIZE * SHIP_SIZE * 3;
 uint8_t *uiShipBuffer();                                       // unpack the layers here, then call uiShip
 void uiShip(bool ok, JsonArrayConst flames);                   // flames: [[x, y, w, h], ...] boxes that flicker
 void uiPage(int page);                                         // 0 flight, 1 ship, 2 pilot, 3 all, 4 combat or turret, 5 mining, salvage or scan
+void uiPick(int page);                                         // the same, but you asked for it: a hit later does not take it away
 bool uiOnline();                                               // the bridge is sending
 void uiListening(bool on);                                     // "Computer" was heard: waiting for the rest
 void uiBattery();                                              // g_battery changed

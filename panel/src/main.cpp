@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.3";
+static const char *VERSION = "0.5.4";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -196,7 +196,7 @@ static void handle(char *line, bool wifi) {
   else if (!strcmp(t, "au") || !strcmp(t, "au1")) clip(m);
   else if (!strcmp(t, "crypt")) linkSelfTest();
   else if (!strcmp(t, "rec")) record(m["n"] | "");
-  else if (!strcmp(t, "page")) uiPage(m["n"] | 0);
+  else if (!strcmp(t, "page")) uiPick(m["n"] | 0);
   else if (!strcmp(t, "tap")) {
     int x = m["x"] | 0, y = m["y"] | 0;
     boardFakeTouch(x, y, m["x2"] | x, m["y2"] | y, m["ms"] | 120);

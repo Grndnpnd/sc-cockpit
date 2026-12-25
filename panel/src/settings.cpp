@@ -10,6 +10,7 @@ void settingsLoad() {
   g_set.effects = s_store.getBool("effects", g_set.effects);
   g_set.callouts = s_store.getBool("callouts", g_set.callouts);
   g_set.voice = s_store.getBool("voice", g_set.voice);
+  g_set.server = s_store.getBool("server", g_set.server);
   g_set.volume = constrain((int)s_store.getInt("volume", g_set.volume), 0, 100);
   g_set.bright = constrain((int)s_store.getInt("bright", g_set.bright), 5, 100);
   s_store.getString("ssid", g_set.ssid, sizeof g_set.ssid);
@@ -24,6 +25,7 @@ void settingsSave() {  // values that did not change are not written again
   flag("effects", g_set.effects);
   flag("callouts", g_set.callouts);
   flag("voice", g_set.voice);
+  flag("server", g_set.server);
   number("volume", g_set.volume);
   number("bright", g_set.bright);
   text("ssid", g_set.ssid);

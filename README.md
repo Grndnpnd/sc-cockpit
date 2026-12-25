@@ -31,11 +31,12 @@ tabs and the mining and salvage buttons were added.
 
 **The tabs follow what you are doing.** They come and go with your seat and the ship's mode:
 
-- **Flight:** speed, heading, altitude and G graphs, fuel, warning lights, 16 buttons, a slider to engage quantum, and
-  buttons to switch between SCM and NAV and to step through guns, missiles and scan. In space it says IN SPACE instead of
-  an altitude.
-- **Combat:** opens when you go to missiles, fire, get hit or have a missile on you. Your shields, hull, guns and
-  countermeasures, with the weapon settings. In NAV a hit never changes the page, so the quantum slider stays where it is.
+- **Flight:** speed, heading, altitude and G graphs, fuel, 16 buttons, and buttons to switch between SCM and NAV and to
+  step through guns, missiles and scan. The quantum slider says what is still missing: switch to NAV, spooling, pick a
+  destination, calibrating. In space it says IN SPACE instead of an altitude.
+- **Combat:** opens when you go to missiles, fire, get hit or have a missile on you, and closes again after 45 quiet
+  seconds. Your shields, hull, guns, countermeasures and boost. Buttons it shares with Flight are in the same place. In
+  NAV a hit never changes the page, so the quantum slider stays where it is.
 - **Turret:** takes Combat's place in a gunner's seat, with that turret's guns and the buttons to enter remote turrets.
 - **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
@@ -46,9 +47,13 @@ tabs and the mining and salvage buttons were added.
   aUEC earned this session.
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that make no sense
   where you are.
+- **Warnings:** a missile, a missile lock, shields down or engines that quit in the air take over the top bar on every
+  page, in big letters, and are larger still on Combat. Crossing into or out of an armistice zone, or into another law's
+  space, shows a line for a few seconds. The small warning lights stay dark while all is well.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
 - **A second tap** is always needed for eject, self-destruct, emergency exit and jettison (they have a red edge), and for
-  cutting the power or the engines, wherever the button is. On Flight, Combat and Ship, switching those two back on takes one.
+  switching off the power, engines, shields or weapons, wherever the button is. On Flight, Combat and Ship, switching
+  them back on takes one.
 - **No game running:** the panel shows moving stars, says why, and dims.
 
 **It talks and listens.** All of this is on the gear button, top left:
@@ -59,6 +64,7 @@ tabs and the mining and salvage buttons were added.
 - **Voice commands:** say "Computer", then "gear up", "missile mode", "engage quantum drive", "lock gimbals" and so on. Off until you turn it on. The
   words are recognized on the panel itself, so no sound leaves it, not even to your PC. Voice can never eject,
   self-destruct, jettison or make an emergency exit. "Engage quantum drive" can start a jump but never stop one.
+- **Server speed:** switch it on to see the game server's frame rate and your ping in the top bar.
 - **Wi-Fi:** the USB cable is always used first, because it is fastest. Unplug it and the panel carries on over Wi-Fi.
 - **Battery:** connect one and the panel shows its level and whether it is charging. Without one you never see any of that.
 

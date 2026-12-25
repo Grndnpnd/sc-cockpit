@@ -78,6 +78,7 @@ struct Button {
   lv_obj_t *o = nullptr, *text = nullptr, *icon = nullptr, *track = nullptr, *knob = nullptr;
   ButtonLook look = LOOK_TEXT;
   std::string name, title;
+  bool ignore = false;  // this touch began right after the page changed by itself
   int flags = 0, state = -1;
   uint32_t pressedAt = 0, armedAt = 0;
   void make(lv_obj_t *parent, int x, int y, int w, int h, ButtonLook how);
@@ -85,6 +86,7 @@ struct Button {
   void lamp(int s);  // 0 off, 1 on, 2 moving, 3 alert
 };
 typedef void (*PressHandler)(const char *action, uint32_t holdMs);
+bool strayTouch(const Button *b);  // ui.cpp: the page changed under the finger, and this button was not there before
 void buttonsBegin(PressHandler onPress);
 const char *switchOn(const std::string &toggle);  // null: not a power or engine switch
 void buttonsDisarm(bool onlyIfOld = false);
@@ -96,6 +98,8 @@ struct Slider {
   Text text;
   std::string action;
   int travel = 0;
+  bool ready = true;
+  void set(const char *t, bool isReady);  // not ready: the knob is grey. Sliding still works, the game has the last word
   void make(lv_obj_t *parent, int x, int y, int w, int h, const char *icon, const char *actionName);
 };
 

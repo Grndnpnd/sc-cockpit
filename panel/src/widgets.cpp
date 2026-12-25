@@ -173,16 +173,17 @@ void buttonsDisarm(bool onlyIfOld) {
   s_armed = nullptr;
 }
 
-// Switching power or the engines on needs no second tap. It sends the action that can only switch them on, never the
+// Switching power, engines, shields or weapons on needs no second tap. It sends the action that can only switch them on, never the
 // toggle, so an old light can not cut them.
 const char *switchOn(const std::string &toggle) {
-  return toggle == "v_power_toggle" ? "v_power_set_on" : toggle == "v_power_toggle_thrusters" ? "v_power_set_thrusters_on" : nullptr;
+  return toggle == "v_power_toggle" ? "v_power_set_on" : toggle == "v_power_toggle_thrusters" ? "v_power_set_thrusters_on" :
+         toggle == "v_power_toggle_shields" ? "v_power_set_shields_on" : toggle == "v_power_toggle_weapons" ? "v_power_set_weapons_on" : nullptr;
 }
 
 static void onButton(lv_event_t *e) {
   Button *b = (Button *)lv_event_get_user_data(e);
-  if (lv_event_get_code(e) == LV_EVENT_PRESSED) { b->pressedAt = millis(); return; }
-  if (b->name.empty()) return;
+  if (lv_event_get_code(e) == LV_EVENT_PRESSED) { b->pressedAt = millis(); b->ignore = strayTouch(b); return; }
+  if (b->name.empty() || b->ignore) return;
   if (b->state == 0 && s_armed != b && switchOn(b->name)) { buttonsDisarm(); press(switchOn(b->name)); return; }
   // Eject, self destruct, emergency exit and jettison need a second tap within 3 seconds.
   if ((b->flags & FLAG_DANGER) && s_armed != b) {
@@ -295,6 +296,14 @@ void Slider::make(lv_obj_t *parent, int x, int y, int w, int h, const char *ic, 
   lv_obj_remove_flag(knob, LV_OBJ_FLAG_GESTURE_BUBBLE);  // dragging it must not swipe the page
   lv_obj_set_ext_click_area(knob, 8);
   for (lv_event_code_t c : {LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST}) lv_obj_add_event_cb(knob, onSlide, c, this);
+}
+
+void Slider::set(const char *t, bool isReady) {
+  text.set(t);
+  if (isReady == ready) return;
+  ready = isReady;
+  lv_obj_set_style_bg_color(knob, C(ready ? 0x17404C : 0x121B21), 0);
+  lv_obj_set_style_border_color(knob, C(ready ? 0x3E8494 : 0x2C404C), 0);
 }
 
 // ---------- battery ----------

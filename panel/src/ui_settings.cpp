@@ -12,7 +12,7 @@
 
 static lv_obj_t *s_page, *s_main, *s_batteryCard, *s_brightCard, *s_level;
 static Text s_usb, s_wifiText, s_paired, s_voiceText, s_percent, s_charge, s_phrases, s_volts;
-static Button s_effects, s_callouts, s_voice, s_test, s_choose, s_forget;
+static Button s_effects, s_callouts, s_voice, s_server, s_test, s_choose, s_forget;
 // choosing a network
 static lv_obj_t *s_pick, *s_list, *s_ask, *s_password, *s_keys;
 static Text s_pickNote, s_askText;
@@ -58,6 +58,7 @@ static void showSwitches() {
   s_effects.lamp(g_set.effects);
   s_callouts.lamp(g_set.callouts);
   s_voice.lamp(g_set.voice);
+  s_server.lamp(g_set.server);
 }
 
 void uiPhrases(const char *text) { s_phrases.set(text); }
@@ -177,7 +178,8 @@ void uiSetting(const char *action) {
   if (is("effects")) g_set.effects = !g_set.effects;
   if (is("callouts")) g_set.callouts = !g_set.callouts;
   if (is("voice")) g_set.voice = !g_set.voice;
-  if (is("effects") || is("callouts") || is("voice")) { showSwitches(); settingsSave(); }
+  if (is("server")) g_set.server = !g_set.server;
+  if (is("effects") || is("callouts") || is("voice") || is("server")) { showSwitches(); settingsSave(); }
   soundPlay(is("test") ? "ok" : "tap");
   if (is("test") || (is("callouts") && g_set.callouts)) soundPlay("welcome");
   if (is("close")) uiSettings(false);
@@ -270,7 +272,9 @@ void uiSettingsBegin(const char *version) {
 
   s_brightCard = card(s_main, 8, 462, 500, 82, "BRIGHTNESS");
   label(s_brightCard, 12, 40, 24, &ic20, MUTED, IC_BRIGHT);
-  slider(s_brightCard, 58, 44, 410, 5, g_set.bright, [](lv_event_t *e) {
+  s_server.make(s_brightCard, 304, 8, 184, 66, LOOK_SWITCH);
+  s_server.assign("@server", "Server speed", 0, IC_SPEED);
+  slider(s_brightCard, 58, 44, 210, 5, g_set.bright, [](lv_event_t *e) {
     g_set.bright = slid(e);
     if (lv_event_get_code(e) == LV_EVENT_RELEASED) settingsSave();
   });
