@@ -505,6 +505,9 @@ class SerialPanel:
                     await asyncio.to_thread(self.write, {"t": "pair", "k": self.key.hex()})
             self.sent_extra, self.sent_groups = {}, None  # fresh boot: send everything again
             self.ready, self.sent_actions, self.sent_tools, self.sent_ship = True, None, None, None
+            if msg.get("fw") == "0.5.1":  # its Sleep holds the powered screen in reset, which left one with a ghost image
+                print("[panel] WARNING: do not use Sleep on this panel, it can damage the screen. Flash it again: docs/FLASHING.md", flush=True)
+                await asyncio.to_thread(self.write, {"t": "r", "ok": False, "m": "Do not use Sleep: update this panel"})
         elif msg.get("t") == "ship":
             self.ship_due = 0.0
             if not msg.get("ok"):

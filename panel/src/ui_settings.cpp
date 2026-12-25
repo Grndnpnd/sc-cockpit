@@ -5,7 +5,6 @@
 #include "battery.h"
 #include "link.h"
 #include "settings.h"
-#include "sleep.h"
 #include "sound.h"
 #include "ui.h"
 #include "voice.h"
@@ -181,13 +180,6 @@ void uiSetting(const char *action) {
   if (is("effects") || is("callouts") || is("voice")) { showSwitches(); settingsSave(); }
   soundPlay(is("test") ? "ok" : "tap");
   if (is("test") || (is("callouts") && g_set.callouts)) soundPlay("welcome");
-  if (is("sleep")) {
-    lv_obj_t *note = box(lv_layer_top(), 0, 0, 1024, 600, BG);
-    lv_obj_add_flag(note, LV_OBJ_FLAG_CLICKABLE);
-    label(note, 0, 250, 1024, &ox30, WHITE, "Going to sleep", LV_TEXT_ALIGN_CENTER);
-    label(note, 0, 306, 1024, &ox20, MUTED, "Hold a finger on the screen to wake it", LV_TEXT_ALIGN_CENTER);
-    lv_timer_create([](lv_timer_t *) { sleepStart(); }, 2500, nullptr);
-  }
   if (is("close")) uiSettings(false);
   if (is("choose") || is("scan")) {
     s_nets.clear();
@@ -255,10 +247,8 @@ void uiSettingsBegin(const char *version) {
   box(s_page, 0, 47, 1024, 1, LINE);
   lv_obj_t *title = label(top, 20, 13, 300, &ox20, 0, "SETTINGS");
   lv_obj_set_style_text_letter_space(title, 4, 0);
-  label(top, 400, 17, 320, &ox14, MUTED, (std::string("Panel software ") + version).c_str(), LV_TEXT_ALIGN_RIGHT);
-  static Button close, sleep;
-  sleep.make(top, 748, 4, 140, 40, LOOK_TEXT);
-  sleep.assign("@sleep", "Sleep", FLAG_DANGER, "");
+  label(top, 560, 17, 320, &ox14, MUTED, (std::string("Panel software ") + version).c_str(), LV_TEXT_ALIGN_RIGHT);
+  static Button close;
   button(close, top, 900, 4, 116, 40, "@close", "Close");
 
   s_main = box(s_page, 0, 48, 1024, 552, BG);

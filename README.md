@@ -1,5 +1,12 @@
 # SC Cockpit
 
+> [!CAUTION]
+> **If your panel says firmware 0.5.1 (offered here on December 23 and 24, 2026), do not use its Sleep button.** After a long
+> sleep, our own panel came back washed out white, with a ghost of the last picture, and we don't know yet if it will recover.
+> Flash the firmware here again ([how](docs/FLASHING.md)): it is 0.5.0, which has no Sleep. To see your version, tap the gear on
+> the panel. If your panel is asleep now, hold a finger on the screen to wake it, then use its power switch. If the screen already
+> looks washed out, take all power away, USB and battery, and leave it off overnight.
+
 A 9-inch touch panel for Star Citizen that shows what your ship is doing and presses its buttons for you. It uses the
 game's own telemetry service, plugs into your PC with one USB cable (or runs on Wi-Fi from a battery), and sits on your
 desk in a 3D-printed case styled after a fighter jet's MFD.
@@ -50,7 +57,6 @@ tabs were added.
   words are recognized on the panel itself, so no sound leaves it, not even to your PC. Voice can never eject,
   self-destruct, jettison or make an emergency exit. "Engage quantum drive" can start a jump but never stop one.
 - **Wi-Fi:** the USB cable is always used first, because it is fastest. Unplug it and the panel carries on over Wi-Fi.
-- **Sleep:** turns off the screen, Wi-Fi, speaker and microphone. Hold a finger on the screen to wake it.
 - **Battery:** connect one and the panel shows its level and whether it is charging. Without one you never see any of that.
 
 The game doesn't share anything about your target, your missiles (type or number) or what a scan finds, so the panel can't

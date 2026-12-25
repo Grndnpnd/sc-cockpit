@@ -10,8 +10,6 @@ const char *boardError();          // what failed, or ""
 int boardTouchAddress();           // GT911 I2C address, 0 if not found
 void boardBacklight(int percent);  // 0..100
 void boardFakeTouch(int x, int y, int x2, int y2, int ms);  // a pretend tap or drag, for testing from the PC
-void boardSleepBegin();            // instead of boardBegin(): everything off but the touch chip
-bool boardTouched();               // is a finger on the glass (for sleep)
 uint32_t boardFrames();            // frames shown so far
 uint32_t boardDrawMs();            // milliseconds spent drawing so far
 const uint16_t *boardFrontBuffer();  // the RGB565 image now on the screen

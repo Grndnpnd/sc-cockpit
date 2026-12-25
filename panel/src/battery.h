@@ -8,5 +8,4 @@ struct Battery {
   BatteryState state = BAT_IN_USE;
 };
 extern Battery g_battery;
-int batteryNow();  // state * 10000 + millivolts, straight from the chip (to test charging in sleep)
 bool batteryTick();  // call often; true when something changed

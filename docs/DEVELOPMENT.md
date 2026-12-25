@@ -149,9 +149,9 @@ Good to know:
 - The battery is measured by a helper chip at I2C 0x2F: registers 4 to 7 millivolts, 8 percent, 9 state (1 charging, 2 full,
   3 not charging, so running on the battery or on a USB port too weak to charge it). On a PC's USB port the battery charged with the
   screen at 70% or less and not at 85% or more. Read one register at a time and never write to it.
-- Sleep (`panel/src/sleep.cpp`): the power switch is a slide switch that software can't turn off, and the touch chip's signal is on
-  GPIO 42, which can't wake the chip from deep sleep. So the panel restarts into naps of 0.15 s of light sleep and looks at the touch
-  chip in between. `{"t":"sleep","s":20}` sleeps for 20 s and reports how it went.
+- Never stop the picture, or hold the screen in reset, while the board has power. Firmware 0.5.1 had a sleep that did both, and
+  after a long one the screen came back washed out with a ghost image. The power switch cuts the screen's power completely, and
+  by the board files the battery still charges with it off.
 - `tools/flash.py` never writes 0x9000 to 0xE000, where the settings are.
 - The serial link runs at 921600 baud, but flashing at that speed loses bytes, so the tools flash at 460800.
 - Changing to or from a mining or salvage ship redraws the ship picture and the All list. That takes up to 0.8 s, and a

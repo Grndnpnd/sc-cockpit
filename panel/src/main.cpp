@@ -2,7 +2,7 @@
 //   PC -> panel:  {"t":"s",...} live values   a0/a/a1 button list   q page buttons   r press result
 //                 hi (who are you)   pair (the shared key, cable only)   i0/i/i1 ship picture   snd (play a sound)
 //                 v0/v/v1 phrases for voice commands   page (show a tab)
-//                 testing: bl (backlight), set (a setting), tap, shot, perf, au (sound for the voice commands), crypt, sleep
+//                 testing: bl (backlight), set (a setting), tap, shot, perf, au (sound for the voice commands), crypt
 //   panel -> PC:  lines starting with '>': hello, press, said (a phrase was heard), log, and the screenshot
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -17,12 +17,11 @@
 #include "board.h"
 #include "link.h"
 #include "settings.h"
-#include "sleep.h"
 #include "sound.h"
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.1";
+static const char *VERSION = "0.5.0";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -204,7 +203,6 @@ static void handle(char *line, bool wifi) {
   else if (!strcmp(t, "i0")) shipBegin(m["n"] | 0);
   else if (!strcmp(t, "i")) shipPiece(m["k"] | 9999, m["d"] | "");
   else if (!strcmp(t, "i1")) shipEnd(m["n"] | 0, m["b"]);
-  else if (!strcmp(t, "sleep")) sleepStart(max(m["s"] | 20, 1));
   else if (!strcmp(t, "shot")) screenshot();
 }
 
@@ -256,7 +254,6 @@ static void power(bool offline, uint32_t quiet) {
 }
 
 void setup() {
-  sleepIfAsked();
   heap_caps_malloc_extmem_enable(BIG_MEMORY_FROM);
   Serial.setRxBufferSize(65536);
   Serial.setTxBufferSize(2048);
@@ -274,7 +271,6 @@ void setup() {
   uiOffline("Waiting for the bridge on the PC");
   lv_timer_handler();
   hello();
-  sleepReport();
 }
 
 void loop() {

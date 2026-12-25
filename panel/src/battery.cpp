@@ -18,11 +18,6 @@ static bool reg(uint8_t at, uint8_t &value) {  // it answers one register at a t
   return true;
 }
 
-int batteryNow() {
-  uint8_t lo, hi, state;
-  return reg(4, lo) && reg(5, hi) && reg(9, state) ? state * 10000 + (hi << 8 | lo) : 0;
-}
-
 bool batteryTick() {
   static uint32_t at;
   static int volts[READS], n, misses;
