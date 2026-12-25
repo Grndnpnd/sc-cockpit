@@ -12,11 +12,11 @@ flashing.
 | Folder | What is in it |
 |---|---|
 | `bridge/` | `bridge.py` talks to the game and serves the browser page. `serial_panel.py` drives the panel, `panel_link.py` is the cable and Wi-Fi, `callouts.py` decides the sounds. `buttons.json` holds the buttons and voice commands |
-| `dashboard/` | The browser page and the live checklist |
+| `dashboard/` | The browser page |
 | `panel/` | The panel's firmware: Arduino, LVGL 9.5, PlatformIO |
 | `firmware/` | The firmware and the speech models, ready to flash |
 | `assets/sounds/` | The alarms and spoken lines as .wav |
-| `tools/` | Setup, flashing and testing |
+| `tools/` | Setup, flashing, and making the fonts, sounds and ship pictures |
 | `vendor/` | `make_proto.py`, which reads the telemetry schema out of the game |
 | `case/` | The printed case |
 
@@ -40,7 +40,7 @@ Seen in LIVE 5.0.205:
 - About 19 frames a second arrive, each a full snapshot. A missing section means "does not apply now", such as the ship
   when you are on foot.
 - One exception: a tracked contract's title and steps come once, when its `revision` changes (and again to a new
-  connection). The bridge keeps them until then. `python tools/repairs_test.py` checks this.
+  connection). The bridge keeps them until then.
 - Only listed actions can be pressed: 191 in 17 groups.
 - `game.debug` (FPS, ping, server) has its own switch in Options, `server.game.telemetry.debug.displayinfo`.
 - In space `radar_altitude` is 3.4e38 (nothing below) and `altitude` is left out. The panel shows IN SPACE.
@@ -54,7 +54,7 @@ Seen in LIVE 5.0.205:
   plain mode in SCM (12-23). So the bridge sends `v_set_guns_mode` for it there.
 - Weapon settings are refused (FILTERED) in scan mode, scan buttons work only in scan mode, and VTOL needs the engines on.
 - Which tabs the panel shows is decided in `bridge/tabs.py` from your seat, the ship's mode, shots and hits.
-  `tools/tabs_test.py` checks it. The corner button (`@role`) sets who the tabs are for; it is not a game action.
+  The corner button (`@role`) sets who the tabs are for; it is not a game action.
 - In a turret seat the crew role is CREW, a `turret` part appears and `weapons` lists that turret's guns. Taking control
   of a remote turret is not reported.
 - Out of a seat the game sends no ship data at all, and nothing about standing at an engineering panel.
@@ -103,31 +103,9 @@ panel answers there, looks for the cable every second while on Wi-Fi, and switch
   sends back 3 s of its own microphone (16 kHz, 16 bit) after a line `>REC bytes milliseconds`.
 - `tools/make_sounds.py` packs the sounds. To change one, replace its .wav in `assets/sounds` and rebuild.
 
-## Test without the game
+## Try it without the game
 
-Close the bridge before you use the panel tools: they need the same port.
-
-| Command | What it does |
-|---|---|
-| `start.bat --mock` | Runs everything on made-up data |
-| `tools\panel_test.py` | Touches everything on the real panel and checks what it sends |
-| `tools\panel_shot.py out.png --mock 5 --page 1` | Saves what the panel is drawing. `--tap x,y` touches it, `--mode missile` opens that mode's tab, `--perf 5` times it |
-| `tools\tabs_test.py` | Checks which tabs appear for each seat and mode. Needs no panel |
-| `tools\link_test.py` | Checks the encryption, pairing and the change between USB and Wi-Fi with a pretend panel. Needs no panel |
-| `tools\sounds_test.py` | Checks which sounds play and when. Needs no panel |
-| `tools\repairs_test.py` | Checks the tracked contract, ship names and the helmet reading. Needs no panel |
-| `tools\fake_game.py` | A stand-in for the game's service on port 2943 |
-
-Run the `tools\` ones with `.venv\Scripts\python.exe`.
-
-## Test with the game
-
-- `http://127.0.0.1:8765/check` lists things to do in the game. The bridge ticks them off as the game sends the matching data.
-- `tools\sweep.py parked` presses the safe ship buttons one by one and puts the settings back. **Land first and sit in the
-  pilot seat:** it switches the ship's power off and on. It can leave proximity assist off, so check that afterwards.
-- `tools\capture.py --label ship` records 30 seconds of raw data and never presses anything.
-
-Recordings go to `captures\`, which git ignores because they can include your player name.
+`start.bat --mock` runs everything on made-up data, with or without the panel.
 
 ## Build the firmware
 

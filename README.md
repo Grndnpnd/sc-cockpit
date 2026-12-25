@@ -148,12 +148,11 @@ Everything stays between your PC and the panel. The bridge only listens to your 
 - **The game's passphrase:** the game protects telemetry with one. The bridge reads it from your game profile and never
   shows, stores or sends it anywhere except to the game.
 - **`Game.log`:** the bridge reads the game's own log file to know whether your helmet is on, because telemetry doesn't say.
-- **`captures/live-check/`:** while connected, the bridge keeps a record of the values it has seen there. That can include your
-  player name, so look before you share it.
+- **Nothing is recorded:** the bridge passes the game's data on and does not save it.
 
 ## More
 
-- [How it works, building the firmware, testing](docs/DEVELOPMENT.md)
+- [How it works and building the firmware](docs/DEVELOPMENT.md)
 - [License and credits](CREDITS.md): GPL-3.0
 
 This is an unofficial fan project, not affiliated with Cloud Imperium. Star Citizen®, Roberts Space Industries® and

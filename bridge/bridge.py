@@ -39,7 +39,6 @@ except ModuleNotFoundError:
     sys.exit("The game's telemetry schema is missing. Run setup.ps1, or tools\\update_proto.py.")
 import game_files  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
-from live_check import LiveCheck  # noqa: E402
 from panel_link import KEY_FILE, load_key_text  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,8 +101,6 @@ class Hub:
         self.clients: set[web.WebSocketResponse] = set()
         self.dirty = True
         self.mock_toggles: dict = {}
-        self.notes: deque = deque(maxlen=10)  # short messages for the panel
-        self.check: LiveCheck | None = None
         self.helmet = HelmetLog(None)
         self.pressed = 0
         self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
@@ -140,8 +137,6 @@ class Hub:
                     {"t": int(now * 1000), "type": name.removeprefix("GAME_EVENT_TYPE_")}
                 )
         self.watch_health(now)
-        if self.check:
-            self.check.frame(self.state, frame)
         self.name_ship()
         self.dirty = True
 
@@ -228,10 +223,7 @@ class Hub:
 
     async def trigger(self, name: str, hold_ms: int | None) -> dict:
         self.pressed += 1
-        result = await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
-        if self.check:
-            self.check.press(name, result)
-        return result
+        return await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
 
     async def flight_mode(self) -> dict:
         """Back from mining, salvage or scan mode to plain flying. The game only has its flight mode in NAV; in SCM it answers
@@ -262,8 +254,6 @@ class Hub:
         async def send(name: str) -> str:
             for _ in range(3):
                 result = await self.send_action(name, None)
-                if self.check:
-                    self.check.press(name, result)
                 if result["status"] != "RATE_LIMITED":
                     break
                 await asyncio.sleep(0.4)
@@ -655,12 +645,6 @@ def make_app(hub: Hub, panel_key: str | None) -> web.Application:
     async def api_actions(_request):
         return web.json_response({"actions": hub.actions, "error": hub.actions_error})
 
-    async def check_page(_request):
-        return web.FileResponse(DASHBOARD / "check.html")
-
-    async def api_check(_request):
-        return web.json_response(hub.check.report() if hub.check else {"steps": [], "off": True})
-
     async def api_trigger(request):
         if not allowed(request):
             return web.json_response({"status": "FORBIDDEN"}, status=403)
@@ -703,15 +687,13 @@ def make_app(hub: Hub, panel_key: str | None) -> web.Application:
     async def no_cache(request, handler):
         """Dashboard files change often while building it: never serve a stale copy."""
         response = await handler(request)
-        if request.path in ("/", "/check") or request.path.startswith("/static/"):
+        if request.path == "/" or request.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
     app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
-    app.router.add_get("/check", check_page)
-    app.router.add_get("/api/check", api_check)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/actions", api_actions)
     app.router.add_post("/api/trigger", api_trigger)
@@ -730,13 +712,9 @@ async def main() -> None:
     parser.add_argument("--rate", type=float, default=10, help="updates per second to panels")
     parser.add_argument("--panel", default="auto",
                         help="the USB panel's port: auto, a name like COM13, or off")
-    parser.add_argument("--check", default="", help="folder for the live checklist's record "
-                        "(captures/live-check with the real game; off with --mock)")
     args = parser.parse_args()
 
     hub = Hub(mock=args.mock)
-    if args.check or not args.mock:
-        hub.check = LiveCheck(Path(args.check) if args.check else ROOT / "captures" / "live-check", hub.notes)
     panel_key = None if args.host in LOCAL_HOSTS else load_key_text()
     app = make_app(hub, panel_key)
     runner = web.AppRunner(app, access_log=None)

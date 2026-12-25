@@ -575,8 +575,6 @@ class SerialPanel:
                 if self.can_talk:
                     self.voice = voice_commands(self.buttons, self.sent_actions)
                     await asyncio.to_thread(self.write, *voice_messages(self.voice))
-            if self.hub.notes:
-                await asyncio.to_thread(self.write, {"t": "r", "ok": True, "m": plain(self.hub.notes.popleft())})
             jobs = ship_jobs(snap, self.buttons, self.session)
             every = {a.get("category") or "other" for a in self.sent_actions or ()}
             groups = {c for c in every if not view or self.tabs.allowed(view, c, jobs)}
