@@ -219,6 +219,7 @@ def ship_jobs(snap: dict, buttons: dict, session: dict) -> list[str]:
     """Mining, salvage and refuelling: the two at most that the ship you are in is made for, or that you have done in it."""
     ship = (((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or "").lower()
     if not ship:
+        session.pop("trying", None)  # time out of the seat does not count
         return []
     mode, memory = job_mode(snap), session.get("memory")
     used = session.setdefault("jobs", {})

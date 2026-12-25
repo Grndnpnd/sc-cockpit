@@ -69,7 +69,7 @@ class Callouts:
         self.engines_out: float | None = None  # when they quit by themselves
         self.stopped: float | None = None  # when they went off, for whatever reason
         self.moving_at = self.fought_at = self.critical_at = -1e9
-        self.side = ""  # the shield side that is gone
+        self.lost: set[int] = set()  # the shield sides that are gone
         self.still_bare = False  # switched off since a fight that is over
         self.had_shields, self.bare_at, self.bare = False, None, 0  # shields switched off in the air: 1 told, 2 told in a fight
         self.off: tuple = ()
@@ -165,16 +165,13 @@ class Callouts:
                     out.append("shields_low")
             charging = d.get("ld") and now - self.fought_at > FIGHT  # parked and starting up: they fill from nothing
             self.shields_gone = bool(steady) and not charging and level <= (0.15 if self.shields_gone else 0.02)
-            # One side of four. All four empty is SHIELDS DOWN, and four that are equal are only charging.
-            sides = d.get("sf") or []
-            worst = min(sides, default=1)
-            if not steady or charging or self.shields_gone or len(sides) != 4 or max(sides) - worst < 0.1 or worst > (0.15 if self.side else 0.02):
-                self.side = ""
-            else:
-                name = SIDES[sides.index(worst)]
-                if not self.side and not self.shields.said:
-                    out.append("shields_low")
-                self.side = name
+            # Some of the four sides. All four empty is SHIELDS DOWN, and four that are equal are only charging.
+            sides, lost = d.get("sf") or [], set()
+            if steady and not charging and not self.shields_gone and len(sides) == 4 and max(sides) - min(sides) >= (0.03 if self.lost else 0.1):
+                lost = {i for i, left in enumerate(sides) if left <= (0.15 if i in self.lost else 0.02)}
+            if lost - self.lost and not self.shields.said:
+                out.append("shields_low")
+            self.lost = lost
             # Switched off in the air: a line, and in a fight the same alarm as shields that were shot away.
             self.had_shields = bool(self.had_shields or d.get("so"))
             if d.get("so") or nav or d.get("ld") or not engines or not self.had_shields:
@@ -285,10 +282,14 @@ class Callouts:
             self.banner = ["LOCK ON YOU", "Someone is aiming missiles at you", RED]
         elif now - self.critical_at < 10:
             self.banner = ["HULL CRITICAL", f"{100 * (d.get('hu') or 0):.0f}% left", RED]
-        elif self.shields_gone or self.bare == 2:
-            self.banner = ["SHIELDS OFF" if self.bare else "SHIELDS DOWN", f"Hull {100 * (d.get('hu') or 0):.0f}%", RED]
-        elif self.side:
-            self.banner = [f"{self.side} SHIELD DOWN", "Turn that side away from them", RED]
+        elif self.shields_gone or self.bare == 2 or len(self.lost) == 4:
+            self.banner = ["SHIELDS OFF" if self.bare else "SHIELDS DOWN", f"Hull {100 * d['hu']:.0f}%" if "hu" in d else "", RED]
+        elif len(self.lost) == 3:
+            good = next(name for i, name in enumerate(SIDES) if i not in self.lost)
+            self.banner = [f"{good} SHIELD ONLY", "Turn that side to them", RED]
+        elif self.lost:  # every one of them: turning one away could show them another
+            names = [SIDES[i] for i in sorted(self.lost)]
+            self.banner = [" + ".join(names) + (" DOWN" if len(names) > 1 else " SHIELD DOWN"), "Turn " + ("those sides" if len(names) > 1 else "that side") + " away from them", RED]
         elif now - self.news[0] < NEWS:
             self.banner = self.news[1]
         elif self.still_bare:  # until they are on, or you land or leave in NAV

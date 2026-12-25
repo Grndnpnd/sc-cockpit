@@ -105,7 +105,8 @@ class Tabs:
         self.role = role if role in ROLES else self.others
 
     def jump(self, page: int, firm: bool) -> None:
-        self.stayed(time.monotonic() if self.clock is None else self.clock)
+        if firm:  # any other jump leaves you on a page you picked yourself
+            self.stayed(time.monotonic() if self.clock is None else self.clock)
         self.go = [self.go[0] + 1, page, int(firm)]
 
     # -- what the game says ------------------------------------------------------------------------------
@@ -158,7 +159,9 @@ class Tabs:
             self.stayed(now)
             self.ship = name
         if ((ship.get("flight") or {}).get("state") or {}).get("is_landed"):
-            self.page_at = now  # what you look at while parked or loading says nothing about how you fly
+            page = self.page
+            self.stayed(now)  # the flight that just ended counts
+            self.page, self.page_at = page, now  # what you look at while parked or loading says nothing about how you fly
         mode = word(actor.get("operator_mode"), "ACTOR_OPERATOR_MODE_") if ship else ""
         old_place, old_mode = self.place, self.mode
         self.place = self.find_place(st, now)

@@ -390,6 +390,10 @@ static void tint(lv_obj_t *o, uint32_t color, lv_opa_t opa) {
 static bool s_partStray;
 static bool touched(lv_event_t *e) {
   if (lv_event_get_code(e) == LV_EVENT_PRESSED) { s_partStray = s_before >= 0 && millis() - s_movedAt <= 400; return false; }
+  if (s_partStray) {  // only told to the PC, as for a button
+    const char *action = (const char *)lv_event_get_user_data(e);
+    press(("@stray" + std::string(action ? action : "drawing")).c_str());
+  }
   return !s_partStray;
 }
 
@@ -1080,8 +1084,8 @@ void uiState(JsonObjectConst s) {
   for (int i = 0; i < COMBAT_N; i++) s_combatBtn[i].lamp(kl[i] | 0);
   for (int i = 0; i < JOB_N; i++) s_jobBtn[i].lamp(jl[i] | 0);
   setFlight(s, ship);
+  setShip(s, ship);  // first: Combat's numbers use its shield sides
   setCombat(s, ship);
-  setShip(s, ship);
   setPilot(s);
 }
 

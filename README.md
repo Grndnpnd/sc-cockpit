@@ -169,7 +169,7 @@ press, a page to show, or a mode to go to (`"mode": "guns"`, `"missile"` or `"qu
 | Combat opening by itself when you fire or get hit, the Turret tab, the corner button | **Not in the game yet.** Only with made-up data and recorded flights |
 | Mining and salvage buttons, eject | In the game, in a Gatac Hyun: it accepted every mining and salvage button we pressed |
 | Those buttons on the Ship page, with height, speed and hydrogen | **Not in the game yet.** Only with recorded flights |
-| Ground vehicles, docking | **Not in the game yet** |
+| Buttons for the Hull series, tankers and ground vehicles, spindles, folding wings, docking, one shield side going down, the memory per ship | **Not in the game yet.** Only with made-up data |
 | Voice commands | In the game: several, spoken on foot and from the pilot seat. The rest with recorded voices on the real panel. Words that sound like "Computer", such as "commuter", can still set it off |
 | Wi-Fi | In the game: unplugged the cable, used buttons over Wi-Fi, plugged it back in. About 14 ms there and back |
 | Sounds | Heard on the real panel in the game. The timing was checked against made-up flights and recordings of a real fight |
