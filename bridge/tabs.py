@@ -131,7 +131,7 @@ class Tabs:
         drive = word((ship.get("quantum_travel") or {}).get("state"), "QUANTUM_TRAVEL_STATE_")
         was_nav, self.nav = self.nav, word((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") == "navigation"
         fighting = bool(ship) and not self.nav and drive not in ("aligning", "traveling")
-        leaving = self.nav and not was_nav and now - self.fought < QUIET
+        leaving = self.nav and not was_nav and now - max(self.fought, self.busy_at) < QUIET
         if hit or shot or self.shot_at is not None:
             self.busy_at = now
         if hit:
@@ -174,6 +174,7 @@ class Tabs:
         elif mode != old_mode and mode == "missile" and COMBAT in tabs:
             self.jump_away()
             self.jump(COMBAT, True)
+            self.came, self.busy_at = True, now
         elif mode != old_mode and JOB in tabs:
             self.jump_away()
             self.jump(JOB, True)
@@ -192,7 +193,7 @@ class Tabs:
             self.then = None
         if mode != old_mode and self.place == old_place:
             if now - self.tapped <= TAP or leaving or self.go[1:] == [COMBAT, 1] and self.go[0] != jumps:
-                self.jump_away()
+                self.then, self.brought = None, False  # Combat still goes back after a fight if it came by itself
             elif on_ship:
                 self.then = (now + (CYCLE if now - self.cycled <= TAP else DWELL), SHIP, True)
             else:

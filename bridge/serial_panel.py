@@ -64,7 +64,7 @@ PIECE = 1500  # bytes of picture per message; the same number is in the panel's 
 DANGER = re.compile(r"eject|self_destruct|emergency_exit|jettison")
 CUTS = re.compile(r"^v_power_(toggle|set_off|(toggle|set)_(thrusters|shields|weapons)(_off)?)$")  # can leave you helpless in the air
 WORK = ("mining", "salvage")
-SYSTEMS = {"coolers": "coolers", "life_support": "life support", "sensors": "sensors"}  # only shown when one goes off
+SYSTEMS = {"life_support": "life support", "coolers": "coolers", "sensors": "sensors"}  # only shown when one goes off, worst first
 GUNS_OFF = ("missile", "scanning", *WORK)
 IDLE_AFTER, MENU_AFTER = 60, 300  # seconds without a game, or at its menu, until the panel gets its moving stars and dims
 OFF, GREEN, AMBER, RED = 0, 1, 2, 3
@@ -141,6 +141,8 @@ def quantum(ship: dict, fuel, mode: str) -> list:
         return ["SLIDE TO DROP OUT", 1]
     if drive == "aligning":
         return ["LINING UP", 1]
+    if not (ship.get("power") or {}).get("engines"):  # the game sends no quantum fuel then, as if there were no drive
+        return ["START THE ENGINES", 0]
     if not travel or fuel is None:
         return ["NO QUANTUM DRIVE", 0]
     if tail((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") != "navigation":
@@ -155,7 +157,8 @@ def quantum(ship: dict, fuel, mode: str) -> list:
         return ["SLIDE TO ENGAGE", 1]
     if aim > 0:
         return [f"CALIBRATING {100 * aim:.0f}%", 0]
-    return ["PICK A DESTINATION" if mode == "quantum navigation" else "SWITCH TO QT MODE", 0]
+    # The game says nothing about a destination you picked but do not face yet, so this has to be right for both.
+    return ["AIM AT DESTINATION" if mode == "quantum navigation" else "SWITCH TO QT MODE", 0]
 
 
 def ship_jobs(snap: dict, buttons: dict, session: dict) -> list[str]:
@@ -306,6 +309,8 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     out["sl"], out["cl"] = ratio(qt.get("spool_ratio")), ratio(qt.get("calibration_ratio"))
     out["qd"] = plain((qt.get("destination") or {}).get("display_name")) or ("Destination set" if out["cl"] else "No destination")
     out["qw"] = quantum(veh, out.get("qf"), job)
+    if out["qw"][0].startswith("AIM"):
+        out["qd"] = "Pick it on the Starmap"
     out["sd"] = int(bool((veh.get("master_mode") or {}).get("spooled")))
     ground = ins.get("radar_altitude")
     out["ld"], out["rh"] = int(bool(fstate.get("is_landed"))), real(ground, 1) if ground is not None and abs(float(ground)) < 1e30 else 1e9
@@ -320,8 +325,10 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         if key == "wpn":
             return level if level == RED and ready < len(guns) else OFF
         if key == "shld":
-            off = flying and mode == "scm" and not power.get("shield_generators")
-            return level if level & 3 == RED else AMBER if off or mode == "scm" and level == AMBER and ratio((veh.get("shields") or {}).get("level")) < 0.6 else OFF
+            if "shield_generators" not in had:
+                return OFF
+            off = flying and mode != "navigation" and not power.get("shield_generators")
+            return level if level & 3 == RED else AMBER if off or mode != "navigation" and level == AMBER and ratio((veh.get("shields") or {}).get("level")) < 0.6 else OFF
         if key == "cool":  # the game never lights this one
             return AMBER if {"coolers", "life_support"} & set(missing) else OFF
         if key == "radr":
@@ -344,11 +351,11 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     gear, vtol = deployed(fstate.get("gear")), deployed(fstate.get("vtol"))
     lights = int(bool(veh.get("lights_enabled")))
     had = session.setdefault("had", {}).setdefault(veh.get("class_name"), set()) if session is not None and veh else set()
-    had |= {k for k in SYSTEMS if power.get(k)}  # some vehicles have no life support: that is not a fault
+    had |= {k for k in (*SYSTEMS, "shield_generators") if power.get(k)}  # some vehicles have no life support or shields: no fault
     missing = [k for k in SYSTEMS if k in had and power.get("engines") and not power.get(k)]
     out["of"] = [SYSTEMS[k] for k in missing]
     out["an"] = [calm(k, annunciator(k)) for k in ANN_KEYS]
-    if "life_support" in missing and "coolers" not in missing:
+    if "life_support" in missing:
         out["l5"] = "LIFE"  # borrows the light of the coolers
     # RSI sends the faces as front, back, left, right. The panel draws them clockwise from the front.
     faces = [ratio(f) for f in ((veh.get("shields") or {}).get("faces") or [])[:6]]
@@ -358,10 +365,13 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     out["gl"] = gun_groups(guns, job)
     # What the ship is set to fire, over the gun list. The game does not send missiles left, armed or locked.
     if job == "missile":
-        out["bn"] = ["MISSILES", "Guns are off. Tap Guns to go back."]
+        out["bn"] = ["GUNS OFF", "Missile mode. Tap Guns to go back."]
     elif job in GUNS_OFF:
-        out["bn"] = [f"{job.upper()} MODE", "Guns are off. Tap Guns to fight."]
-    out["so"] = int(bool(power.get("shield_generators")))
+        out["bn"] = ["GUNS OFF", f"{job.capitalize()} mode. Tap Guns to fight."]
+    out["so"], out["pw"] = int(bool(power.get("shield_generators"))), int(bool(power.get("powerplants")))
+    out["gr"] = int(veh.get("type") == "VEHICLE_TYPE_GROUND")
+    if job == "salvage" and tools:  # two more salvage buttons beside the ship; ships with two jobs have no room for Modifier in the column
+        out["sb"] = 1 if any(b["action"] == "v_salvage_cycle_modifiers_focused" for b in tools) else 2
     out["sv"] = ratio((veh.get("shields") or {}).get("level"))
     for c in weapons.get("countermeasures") or []:
         key = {"decoy": "cd", "noise": "cn"}.get(tail(c.get("type"), "COUNTERMEASURE_TYPE_"))
@@ -439,18 +449,23 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         "gravcomp": on("ifcs_gravity_compensation"), "coupled": on("ifcs_coupled"), "cruise": on("ifcs_cruise_mode"),
         "proximity": on("ifcs_proximity_assist"), "stability": on("ifcs_stability"),
     } if veh else {}
+    if lamps and session is not None and session.get("engines_out"):  # the button that helps lights up red
+        lamps["engines" if out["pw"] else "power"] = RED
     out["ql"] = [lamps.get(b.get("lamp"), 0) for b in buttons["flight"]]
     out["wl"] = [lamps.get(b.get("lamp"), 0) for b in buttons["ship"]]
     out["tl"] = [lamps.get(b.get("lamp"), 0) for b in tools]
     if view:
         out["tb"] = [[page, name, ICONS[icon]] for page, name, icon in view["tabs"]]
         out["go"], out["ro"] = view["go"], view["role"].upper()
+        out["gn"] = int(view["place"] in ("gunner", "crew"))
         out["kl"], out["jl"] = ([lamps.get(b.get("lamp"), 0) for b in (extra or {}).get(k, ())] for k in ("combat", "job"))
     return out
 
 
-def warn(values: dict, callouts: Callouts) -> None:
+def warn(values: dict, callouts: Callouts, session: dict | None = None) -> None:
     """Adds the warning to show, if any."""
+    if session is not None:  # only firmware that knows a red button still switches it on with one tap
+        session["engines_out"] = bool(session.get("units")) and (callouts.banner or [""])[0] == "ENGINES OUT"
     if callouts.banner:
         values["wa"] = callouts.banner
     if callouts.note:
@@ -750,8 +765,9 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, *button_messages({"tools": tools}, self.sent_actions))
             values = digest(snap, self.buttons, self.session, tools, view, extra)
             self.shown_tabs = {t[0] for t in values.get("tb", ())}
+            self.callouts.cut_at = self.hub.cut_at
             sounds = [{"t": "snd", "n": name} for name in self.callouts.update(values) if self.can_talk]
-            warn(values, self.callouts)
+            warn(values, self.callouts, self.session)
             await asyncio.to_thread(self.write, values, *sounds)
             flying = ((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or ""
             ship = find_ship(flying) if flying else self.sent_ship or "generic"

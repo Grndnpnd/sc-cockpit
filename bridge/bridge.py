@@ -103,6 +103,7 @@ class Hub:
         self.mock_toggles: dict = {}
         self.helmet = HelmetLog(None)
         self.pressed, self.stepped = 0, 0.0
+        self.cut_at = -1e9  # when the engines or the power were last switched off from here
         self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
         self.contract: tuple[int, dict] | None = None  # (revision, details) as last sent
 
@@ -233,6 +234,8 @@ class Hub:
 
     async def trigger(self, name: str, hold_ms: int | None) -> dict:
         self.pressed += 1
+        if name in ("v_power_toggle", "v_power_set_off", "v_power_toggle_thrusters", "v_power_set_thrusters_off"):
+            self.cut_at = time.monotonic()
         return await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
 
     async def flight_mode(self) -> dict:

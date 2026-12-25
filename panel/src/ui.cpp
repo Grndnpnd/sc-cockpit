@@ -28,7 +28,7 @@ static int s_alertLevel = -1, s_tabsX = 668;
 static uint32_t s_movedAt;  // when the page last changed by itself
 static Text s_link, s_ship, s_maker, s_place, s_path, s_server, s_serverSub, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
-    s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_resetG;
+    s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_salvage[2], s_resetG;
 
 // flight
 static Dial s_dial;
@@ -53,6 +53,7 @@ static float s_thrust;
 static Text s_hull, s_guns, s_decoy, s_noise, s_cornerName[3];
 // combat, and the mining / salvage / scan tab
 static lv_obj_t *s_ring2, *s_hullBar, *s_boostBar, *s_pip[5][10], *s_gunList, *s_banner;
+static bool s_bannerFlash, s_bannerRed;
 static Text s_shield2, s_hull2, s_decoy2, s_noise2, s_gun[5], s_gunNote[5], s_gunCount[5], s_bannerTop, s_bannerSub, s_speed2, s_unit2, s_g2, s_alt2, s_tile[6];
 // pilot
 static Ecg s_ecg;
@@ -247,7 +248,8 @@ bool strayTouch(const Button *b) {
   struct Set { int page; Button *b; int n; };
   static const Set SETS[] = {{FLIGHT, s_flightBtn, FLIGHT_N}, {COMBAT, s_combatBtn, COMBAT_N}, {JOB, s_jobBtn, JOB_N}, {SHIP, s_toolBtn, TOOL_N}, {SHIP, s_shipBtn, SHIP_N},
                              {FLIGHT, &s_mode[0], 1}, {COMBAT, &s_mode[1], 1}, {JOB, &s_mode[2], 1}, {FLIGHT, &s_job[0], 1}, {COMBAT, &s_job[1], 1}, {JOB, &s_job[2], 1},
-                             {FLIGHT, &s_limitDown[0], 1}, {JOB, &s_limitDown[1], 1}, {FLIGHT, &s_limitUp[0], 1}, {JOB, &s_limitUp[1], 1}};
+                             {FLIGHT, &s_limitDown[0], 1}, {JOB, &s_limitDown[1], 1}, {FLIGHT, &s_limitUp[0], 1}, {JOB, &s_limitUp[1], 1},
+                             {SHIP, &s_limitDown[2], 1}, {SHIP, &s_limitUp[2], 1}, {SHIP, s_salvage, 2}, {PILOT, s_pilotBtn, PILOT_N}};
   lv_area_t now, old;
   bool here = false;
   lv_obj_get_coords(b->o, &now);
@@ -365,17 +367,29 @@ static void tint(lv_obj_t *o, uint32_t color, lv_opa_t opa) {
   if (!lv_color_eq(lv_obj_get_style_image_recolor(o, LV_PART_MAIN), C(color))) lv_obj_set_style_image_recolor(o, C(color), 0);
 }
 
-static void onPart(lv_event_t *e) { press((const char *)lv_event_get_user_data(e)); }
+// The parts of the drawing are on no other page, so any touch on them right after the page came up by itself is a stray one.
+static bool s_partStray;
+static bool touched(lv_event_t *e) {
+  if (lv_event_get_code(e) == LV_EVENT_PRESSED) { s_partStray = s_before >= 0 && millis() - s_movedAt <= 400; return false; }
+  return !s_partStray;
+}
+
+static void onPart(lv_event_t *e) { if (touched(e)) press((const char *)lv_event_get_user_data(e)); }
+
+static void onTouch(lv_obj_t *o, lv_event_cb_t handler, const char *action) {
+  for (lv_event_code_t c : {LV_EVENT_PRESSED, LV_EVENT_CLICKED}) lv_obj_add_event_cb(o, handler, c, (void *)action);
+}
 
 static void zone(lv_obj_t *p, int x, int y, int w, int h, const char *action) {
   lv_obj_t *z = box(p, x, y, w, h, WHITE, 14);
   lv_obj_set_style_bg_opa(z, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_opa(z, LV_OPA_20, LV_STATE_PRESSED);
-  lv_obj_add_event_cb(z, onPart, LV_EVENT_CLICKED, (void *)action);
+  onTouch(z, onPart, action);
 }
 
 // Touching the engines switches them off, so it takes two taps within 3 seconds.
 static void onStern(lv_event_t *e) {
+  if (!touched(e)) return;
   if (!s_enginesOn && !s_sternAt) { press(switchOn("v_power_toggle_thrusters")); return; }
   if (s_sternAt) {
     sternDisarm();
@@ -387,8 +401,9 @@ static void onStern(lv_event_t *e) {
 }
 
 // The guns on the ship: on with one tap, off with two, like their switch.
-static void onGuns(lv_event_t *) {
+static void onGuns(lv_event_t *e) {
   static uint32_t first;
+  if (!touched(e)) return;
   if (!s_gunsOn) press(switchOn("v_power_toggle_weapons"));
   else if (first && millis() - first < 3000) { first = 0; press("v_power_toggle_weapons"); }
   else {
@@ -408,7 +423,7 @@ static lv_obj_t *badge(lv_obj_t *p, int y, const char *icon, const char *action)
   lv_obj_set_style_text_font(l, &ic20, 0);
   lv_label_set_text(l, icon);
   lv_obj_center(l);
-  lv_obj_add_event_cb(b, action ? onPart : onGuns, LV_EVENT_CLICKED, (void *)action);
+  onTouch(b, action ? onPart : onGuns, action);
   return b;
 }
 
@@ -438,7 +453,7 @@ static void buildShip(lv_obj_t *p) {
   lv_obj_t *stern = box(s_ring, 120, 390, 300, 106, WHITE, 14);
   lv_obj_set_style_bg_opa(stern, LV_OPA_TRANSP, 0);
   lv_obj_set_style_bg_opa(stern, LV_OPA_20, LV_STATE_PRESSED);
-  lv_obj_add_event_cb(stern, onStern, LV_EVENT_CLICKED, (void *)"v_power_toggle_thrusters");
+  onTouch(stern, onStern, "v_power_toggle_thrusters");
   s_stern = box(stern, 0, 0, 300, 106, 0x7A1414, 14);
   lv_obj_set_style_bg_opa(s_stern, LV_OPA_80, 0);
   lv_obj_remove_flag(s_stern, LV_OBJ_FLAG_CLICKABLE);
@@ -455,6 +470,12 @@ static void buildShip(lv_obj_t *p) {
   s_guns = corner(p, 682, 490, "GUNS READY", LV_TEXT_ALIGN_RIGHT, &s_cornerName[2]);
   limitButtons(p, 2, 232, 720, 440, 72, 42);
   for (Button *b : {&s_limitDown[2], &s_limitUp[2]}) lv_obj_set_ext_click_area(b->o, 8);
+  // Only in salvage mode, under the numbers in the upper corners.
+  s_salvage[0].make(p, 232, 60, 72, 44, LOOK_TEXT);
+  s_salvage[0].assign("v_salvage_focus_all_heads", "ALL\nHEADS", 0, "");
+  s_salvage[1].make(p, 720, 60, 72, 44, LOOK_TEXT);
+  s_salvage[1].assign("v_salvage_cycle_modifiers_focused", "MODI-\nFIER", 0, "");
+  for (Button &b : s_salvage) { lv_obj_set_style_text_font(b.text, &ox14, 0); hide(b.o, true); }
   for (int i = 0; i < SHIP_N; i++) s_shipBtn[i].make(p, i < 5 ? 8 : 804, 8 + (i % 5) * 88, 212, 80, LOOK_SWITCH);
   // The four modes stand apart in a frame: tapping one changes what the eight below it do.
   s_modeFrame = box(p, 799, 3, 222, 150, 0x0A171C, 9);
@@ -823,6 +844,7 @@ static void setShip(JsonObjectConst s, bool ship) {
     value[i]->tint(level == 3 ? RED : level == 2 ? AMBER : WHITE);
   }
   for (Button *b : {&s_limitDown[2], &s_limitUp[2]}) hide(b->o, work.isNull());
+  for (int i = 0; i < 2; i++) hide(s_salvage[i].o, (s["sb"] | 0) <= i);
 }
 
 static void fill(lv_obj_t *bar, float f, uint32_t color) {
@@ -855,12 +877,14 @@ static void setCombat(JsonObjectConst s, bool ship) {
   // [headline, explanation, level]: a warning first, else why the guns are off. It covers the last guns of a long list.
   JsonArrayConst note = ((s["wa"][2] | 0) & 3) == 3 ? s["wa"] : s["bn"];
   hide(s_banner, note.isNull());
+  s_bannerFlash = (note[2] | 0) > 4;
   s_bannerTop.set(note[0] | "");
   s_bannerSub.set(note[1] | "");
   static int looks = -1;
   int level = (note[2] | 2) & 3;
   if (level != looks) {
     looks = level;
+    s_bannerRed = level == 3;
     s_bannerTop.tint(level == 3 ? WHITE : AMBER);
     lv_obj_set_style_bg_color(s_banner, C(level == 3 ? 0x7A1414 : 0x3A2A08), 0);
     lv_obj_set_style_border_color(s_banner, C(level == 3 ? RED : AMBER), 0);
@@ -929,6 +953,7 @@ static void setAlert(JsonArrayConst a) {
   bool big = (level & 3) == 3, seen = level && !(s_current == COMBAT && big);  // Combat has its own, larger
   hide(s_alert, !seen);
   if (!seen) { s_alertLevel = 0; return; }
+  lv_obj_set_y(s_toast, TOP_H + 4);  // a message that was there first makes room
   if (level != s_alertLevel) {
     s_alertLevel = level;
     int x = big ? 156 : 300, w = s_tabsX - 8 - x;
@@ -1151,6 +1176,10 @@ static void slowTick(lv_timer_t *) {  // 4 times a second
   for (auto &set : s_lamp)
     for (Lamp &l : set) l.blink(n & 1);
   if (s_alertLevel > 4) lv_obj_set_style_bg_color(s_alert, C(n & 1 ? 0xB51D1D : 0x7A1414), 0);
+  bool lit = s_bannerFlash && (n & 1);
+  static bool wasLit;
+  if (lit != wasLit) lv_obj_set_style_bg_color(s_banner, C(lit ? 0xB51D1D : s_bannerRed ? 0x7A1414 : 0x3A2A08), 0);
+  wasLit = lit;
   if (s_toastAt && millis() - s_toastAt > s_toastFor) {
     s_toastAt = 0;
     hide(s_toast, true);

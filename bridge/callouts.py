@@ -14,20 +14,30 @@ MODES = {"GUNS": "guns_mode", "MISSILE": "missile_mode", "SCAN": "scan_mode", "M
 SETTLE = 4.0  # after you sit down or change ship everything changes at once: that is not news
 LINGER = 1.0  # the missile light goes out for a moment between two states: that is still the same lock or missile
 NEWS = 7.0  # how long a line about a border, or a system that went off, stays up
+FIGHT = 45.0  # this long after a hit, lock or missile you are still in a fight
+OWN_CUT = 3.0  # engines that stop this soon after you switched them off on the panel are no failure
+HIT = 8  # place of the game's HIT light in "an"
 
 
 class Low:
-    """Says something once when a value drops under a line, and again only after it has recovered."""
+    """Says something once when a value drops under a line, and again only after it has recovered. `hold` is how many
+    seconds it must stay there: the tanks read empty for a moment while the engines stop."""
 
-    def __init__(self, line: float, back: float):
-        self.line, self.back, self.said = line, back, False
+    def __init__(self, line: float, back: float, hold: float = 0.0):
+        self.line, self.back, self.hold, self.said = line, back, hold, False
+        self.since: float | None = None
 
-    def crossed(self, value, quiet: bool) -> bool:
+    def crossed(self, value, quiet: bool, now: float = 0.0) -> bool:
+        if value is None or value >= self.line:
+            self.since = None
         if value is None:
             return False
         if value > self.back:
             self.said = False
         if value >= self.line or self.said:
+            return False
+        self.since = now if self.since is None else self.since
+        if now - self.since < self.hold:
             return False
         self.said = True
         return not quiet
@@ -43,19 +53,23 @@ class Callouts:
         self.note: list | None = None  # only on Combat
         self.news: tuple = (-1e9, None)
         self.borders: dict = {}  # armistice and law: [the one that counts, a new one, since when]
-        self.border_said = -1e9
+        self.border_said, self.line, self.line_at, self.zone_told = -1e9, "", -1e9, ""  # a line about a border waits for its turn
+        self.cut_at = -1e9  # when you last switched the engines or the power off on the panel
 
     def reset(self, ship, now: float) -> None:
         self.ship, self.since, self.old = ship, now, {}
         self.shields, self.shields_out = Low(0.3, 0.5), Low(0.02, 0.15)
         self.hull, self.critical = Low(0.6, 0.65), Low(0.3, 0.35)
-        self.fuel, self.quantum_fuel = Low(0.2, 0.3), Low(0.15, 0.25)
+        self.fuel, self.quantum_fuel = Low(0.2, 0.3, 1.0), Low(0.15, 0.25, 1.0)
         self.mode_at = now
         self.missile_at = self.lock_at = -1e9  # when the light last showed one
         self.lock_from: float | None = None
         self.lock_said = False
         self.shields_gone = self.boost_low = self.boost_said = False
-        self.engines_out: float | None = None
+        self.engines_out: float | None = None  # when they quit by themselves
+        self.stopped: float | None = None  # when they went off, for whatever reason
+        self.moving_at = self.fought_at = self.critical_at = -1e9
+        self.had_shields, self.bare_at, self.bare = False, None, 0  # shields switched off in the air: 1 told, 2 told in a fight
         self.off: tuple = ()
         self.off_at = now
 
@@ -100,12 +114,22 @@ class Callouts:
             if c := self.changed("doors", doors):
                 say.append("doors_open" if c[1] else "doors_closed")
             if c := self.changed("engines", engines):
-                # Off while you are up in the air or in space is a failure, not parking. (A rover never counts as landed.)
-                up = not d.get("ld") and (d.get("ar") == 2 or d.get("rh", 1e9) > 5)
-                self.engines_out = now if up and not c[1] and not quiet else None
-                say += ["engines_on"] if c[1] else ["alarm", "engines_off"] if up else ["engines_off"]
-            if d.get("ld") or engines:
-                self.engines_out = None
+                self.stopped = None if c[1] or quiet else now
+                say.append("engines_on" if c[1] else "engines_off")
+            # Off while you move through the air or space is a failure, not parking. A docked ship stands still, a rover
+            # never counts as landed, and what you switched off yourself needs no alarm; falling still gets the banner.
+            if abs(d.get("sp") or 0) > 3:
+                self.moving_at = now
+            up = not d.get("ld") and not d.get("gr") and (d.get("ar") == 2 or d.get("rh", 1e9) > 5)
+            if engines or not up:
+                self.stopped = self.engines_out = None
+            elif self.stopped is not None and now - self.moving_at < 1:
+                own = -0.5 <= self.stopped - self.cut_at < OWN_CUT
+                if not own or d.get("ar") != 2:
+                    self.engines_out = now
+                    if not own:
+                        say.insert(say.index("engines_off") if "engines_off" in say else len(say), "alarm")
+                self.stopped = None
             if c := self.changed("master", d.get("mm")):
                 self.mode_at = now
                 say.append({"NAV": "nav_mode", "SCM": "scm_mode"}.get(c[1], ""))
@@ -120,20 +144,42 @@ class Callouts:
                 say.append("spooled")
             out += [] if quiet else [s for s in say if s]
 
+            lamps = d.get("an") or [0] * 10
+            if max(lamps[HIT], lamps[9]) & 3 >= AMBER:
+                self.fought_at = now
+            nav = d.get("mm") == "NAV"  # everything else counts as ready to fight: SCM, stealth, a tank without such modes
             if (c := self.changed("generators", d.get("so"))) and c[1]:  # just switched on: they charge from nothing
                 self.shields.said = self.shields_out.said = True
-            # Shields also fall when they are switched off or the ship goes to NAV: only a steady ship in SCM counts.
-            steady = d.get("mm") == "SCM" and now - self.mode_at > 5 and d.get("so")
-            if steady and d.get("sf"):
-                if self.shields_out.crossed(d.get("sv"), quiet):
-                    self.shields.said = self.shields_gone = True
+                self.mode_at = now
+            if nav:
+                self.shields_out.said = False  # back from NAV with nothing left is worth saying again
+            # Shields also fall when they are switched off or the ship goes to NAV: only a steady ship out of NAV counts.
+            steady, level = not nav and now - self.mode_at > 5 and d.get("so") and d.get("sf"), d.get("sv") or 0
+            if steady:
+                if self.shields_out.crossed(level, quiet):
+                    self.shields.said = True
                     out += ["alarm", "shields_down"]
-                elif self.shields.crossed(d.get("sv"), quiet):
+                elif self.shields.crossed(level, quiet):
                     out.append("shields_low")
-            if not steady or (d.get("sv") or 0) > 0.15:
-                self.shields_gone = False
+            charging = d.get("ld") and now - self.fought_at > FIGHT  # parked and starting up: they fill from nothing
+            self.shields_gone = bool(steady) and not charging and level <= (0.15 if self.shields_gone else 0.02)
+            # Switched off in the air: a line, and in a fight the same alarm as shields that were shot away.
+            self.had_shields = bool(self.had_shields or d.get("so"))
+            if d.get("so") or nav or d.get("ld") or not engines or not self.had_shields:
+                self.bare_at, self.bare = None, 0
+            else:
+                self.bare_at = now if self.bare_at is None else self.bare_at
+                fight = now - self.fought_at < FIGHT
+                if now - self.bare_at > 3 and self.bare < 1 + fight:
+                    self.bare = 1 + fight
+                    if fight:
+                        out += ["alarm", "shields_down"]
+                    else:
+                        self.news = (now, ["SHIELDS OFF", "Tap Shields to switch them on", AMBER])
+                elif self.bare == 2 and not fight:
+                    self.bare = 1
             boost = d.get("br") or 0
-            self.boost_low = d.get("mm") == "SCM" and bool(d.get("bc") or self.boost_low and boost < 0.3)
+            self.boost_low = not nav and not d.get("gn") and bool(d.get("bc") or self.boost_low and boost < 0.3)
             if boost > 0.35:
                 self.boost_said = False
             if self.boost_low and not self.boost_said:
@@ -141,16 +187,17 @@ class Callouts:
                 out += [] if quiet else ["boost_low"]
             if self.critical.crossed(d.get("hu"), quiet):
                 self.hull.said = True
+                self.critical_at = now
                 out += ["alarm", "hull_critical"]
             elif self.hull.crossed(d.get("hu"), quiet):
                 out.append("hull_damaged")
-            if self.fuel.crossed(d.get("h2") if engines else None, quiet):  # reads empty while the engines are off
+            if self.fuel.crossed(d.get("h2") if engines else None, quiet, now):  # reads empty while the engines are off
                 out.append("fuel_low")
-            if self.quantum_fuel.crossed(d.get("qf"), quiet):
+            if self.quantum_fuel.crossed(d.get("qf"), quiet, now):
                 out.append("quantum_fuel_low")
             # Seen live 12-23: the light is steady red while somebody has a lock on you, and flashes while a missile flies.
             # One line for each missile and each lock, however long it lasts or however soon it comes after the last one.
-            light = (d.get("an") or [0] * 10)[9]
+            light = lamps[9]
             if light > 4:
                 if now - self.missile_at > LINGER:
                     out += ["missile", "missile_warning"]
@@ -201,23 +248,34 @@ class Callouts:
             self.news = (now, ["UNGOVERNED SPACE", "No law here", AMBER] if free else [law[1].upper(), "Their law applies here", GREEN])
         if zone:
             line = "zone_in" if zone[1] else "zone_out"
-            self.news = (now, ["ARMISTICE ZONE", "Weapons do not work here", GREEN] if zone[1] else ["LEFT THE ARMISTICE ZONE", "Weapons work again", AMBER])
+            calm = now - self.fought_at > 60  # no green sign of safety right after somebody shot at you
+            self.news = (now, ["ARMISTICE ZONE", "Do not fire here", GREEN if calm else AMBER] if zone[1] else ["LEFT THE ARMISTICE ZONE", "Weapons work again", AMBER])
+        if line:
+            self.line, self.line_at = line, now
         busy = now - max(self.missile_at, self.lock_at) < 5
-        if line and ship and not busy and now - self.border_said > 10:
-            self.border_said = now
-            out.append(line)
+        if self.line and ship and not busy and now - self.border_said > 10:  # the newest one, so the last word is always true
+            if self.line != self.zone_told and now - self.line_at < 15:
+                self.border_said = now
+                out.append(self.line)
+                self.zone_told = self.line if self.line.startswith("zone") else self.zone_told
+            self.line = ""
 
     def show(self, d: dict, now: float) -> None:
         """The one thing to look at now, worst first."""
         self.banner = self.note = None
         if now - self.missile_at < LINGER:
-            self.banner = ["MISSILE", f"Decoys {d.get('cd', '-')}     Noise {d.get('cn', '-')}", RED + 4]
-        elif self.engines_out is not None and (d.get("ar") != 2 or now - self.engines_out < 10):  # in space you may drift on purpose
-            self.banner = ["ENGINES OUT", "Tap Engines once to restart", RED + 4]
+            do = "" if "cd" not in d or d.get("gn") else ": NO DECOYS" if d["cd"] == "0" else ": DROP DECOYS"
+            self.banner = ["MISSILE" + do, f"Decoys {d.get('cd', '-')}     Noise {d.get('cn', '-')}", RED + 4]
+        # In space it goes after a while, as you may drift on purpose. So it does once you lie still: not every wreck counts as landed.
+        elif self.engines_out is not None and now - (self.engines_out if d.get("ar") == 2 else max(self.engines_out, self.moving_at)) < 10:
+            how = "The pilot has to restart them" if d.get("gn") else "Tap Engines once to restart" if d.get("pw") else "Tap Power, then Engines"
+            self.banner = ["ENGINES OUT", how, RED + 4]
         elif now - self.lock_at < LINGER:
-            self.banner = ["MISSILE LOCK", "Someone is aiming at you", RED]
-        elif self.shields_gone:
-            self.banner = ["SHIELDS DOWN", f"Hull {100 * (d.get('hu') or 0):.0f}%", RED]
+            self.banner = ["LOCKED ON", "Someone is aiming missiles at you", RED]
+        elif now - self.critical_at < 10:
+            self.banner = ["HULL CRITICAL", f"{100 * (d.get('hu') or 0):.0f}% left", RED]
+        elif self.shields_gone or self.bare == 2:
+            self.banner = ["SHIELDS OFF" if self.bare else "SHIELDS DOWN", f"Hull {100 * (d.get('hu') or 0):.0f}%", RED]
         elif now - self.news[0] < NEWS:
             self.banner = self.news[1]
         if self.boost_low:

@@ -32,8 +32,8 @@ tabs and the mining and salvage buttons were added.
 **The tabs follow what you are doing.** They come and go with your seat and the ship's mode:
 
 - **Flight:** speed, heading, altitude and G graphs, fuel, 16 buttons, and buttons to switch between SCM and NAV and to
-  step through guns, missiles and scan. The quantum slider says what is still missing: switch to NAV, spooling, pick a
-  destination, calibrating. In space it says IN SPACE instead of an altitude.
+  step through guns, missiles and scan. The quantum slider says what is still missing: start the engines, switch to
+  NAV, spooling, aim at your destination, calibrating. In space it says IN SPACE instead of an altitude.
 - **Combat:** opens when you go to missiles, fire, get hit or have a missile on you, and closes again after 45 quiet
   seconds. Your shields, hull, guns, countermeasures and boost. Buttons it shares with Flight are in the same place. In
   NAV a hit never changes the page, so the quantum slider stays where it is.
@@ -47,14 +47,33 @@ tabs and the mining and salvage buttons were added.
   aUEC earned this session.
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that make no sense
   where you are.
-- **Warnings:** a missile, a missile lock, shields down or engines that quit in the air take over the top bar on every
-  page, in big letters, and are larger still on Combat. Crossing into or out of an armistice zone, or into another law's
+- **Warnings:** a missile, a missile lock, shields gone or switched off in a fight, a hull about to give, or engines that
+  quit while you move take over the top bar on every page, in big letters, and are larger still on Combat. Crossing into or out of an armistice zone, or into another law's
   space, shows a line for a few seconds. The small warning lights stay dark while all is well.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
 - **A second tap** is always needed for eject, self-destruct, emergency exit and jettison (they have a red edge), and for
   switching off the power, engines, shields or weapons, wherever the button is. On Flight, Combat and Ship, switching
   them back on takes one.
 - **No game running:** the panel shows moving stars, says why, and dims.
+
+<details>
+<summary><b>New to Star Citizen? What the words mean</b></summary>
+
+| On the panel | Meaning |
+|---|---|
+| SCM / NAV | The ship's two main modes. SCM is for fighting: slower, with shields and guns. NAV is for travel: fast, shields and guns off |
+| QT | Quantum travel, the long jumps between planets and stations. The QT bar is the fuel for it, H2 the fuel for normal flying |
+| Spooling, calibrating | The quantum drive warming up, then lining up with the destination you picked on the Starmap |
+| VTOL | Turns the engines down for taking off and landing, on ships that can |
+| ESP | Steadies your aim when the crosshair is near a target |
+| G-safe | Keeps the ship from turning so hard that you black out |
+| Limiter | Holds your top speed at the limit you set with LIMIT - and LIMIT + |
+| Lock gimbals | Guns point straight ahead instead of following the target |
+| Stagger | Guns fire one after another instead of together |
+| Decoys, noise | What you drop to throw off a missile |
+| Lights | PWR power, WPN weapons, THR thrusters, SHLD shields, COOL coolers, QDRV quantum drive, RADR radar, PROX something is close, HIT you are being hit, MISL a missile or a lock. Dark is good |
+
+</details>
 
 **It talks and listens.** All of this is on the gear button, top left:
 

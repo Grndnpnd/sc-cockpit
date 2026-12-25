@@ -184,14 +184,15 @@ static void onButton(lv_event_t *e) {
   Button *b = (Button *)lv_event_get_user_data(e);
   if (lv_event_get_code(e) == LV_EVENT_PRESSED) { b->pressedAt = millis(); b->ignore = strayTouch(b); return; }
   if (b->name.empty() || b->ignore) return;
-  if (b->state == 0 && s_armed != b && switchOn(b->name)) { buttonsDisarm(); press(switchOn(b->name)); return; }
+  if ((b->state == 0 || b->state == 3) && s_armed != b && switchOn(b->name)) { buttonsDisarm(); press(switchOn(b->name)); return; }
   // Eject, self destruct, emergency exit and jettison need a second tap within 3 seconds.
   if ((b->flags & FLAG_DANGER) && s_armed != b) {
     buttonsDisarm();
     s_armed = b;
     b->armedAt = millis();
     soundPlay("arm");
-    lv_label_set_text(b->text, b->look == LOOK_ICON ? "TAP AGAIN" : "TAP AGAIN\nTO CONFIRM");
+    bool cut = b->flags & FLAG_QUIET;  // power, engines, shields, weapons: say that the next tap switches it off
+    lv_label_set_text(b->text, b->look == LOOK_ICON ? cut ? "SWITCH OFF?" : "TAP AGAIN" : cut ? "TAP AGAIN TO\nSWITCH OFF" : "TAP AGAIN\nTO CONFIRM");
     lv_obj_set_style_bg_color(b->o, C(0x7A1414), 0);
     return;
   }
