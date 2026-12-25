@@ -50,7 +50,6 @@ class Callouts:
         self.foot = False
         self.oxygen, self.no_air_at = Low(0.25, 0.35), None
         self.banner: list | None = None  # [headline, more, level] in the top bar of every page; the red ones large on Combat
-        self.note: list | None = None  # only on Combat
         self.news: tuple = (-1e9, None)
         self.borders: dict = {}  # armistice and law: [the one that counts, a new one, since when]
         self.border_said, self.line, self.line_at, self.zone_told = -1e9, "", -1e9, ""  # a line about a border waits for its turn
@@ -65,7 +64,7 @@ class Callouts:
         self.missile_at = self.lock_at = -1e9  # when the light last showed one
         self.lock_from: float | None = None
         self.lock_said = False
-        self.shields_gone = self.boost_low = self.boost_said = False
+        self.shields_gone = self.boost_said = False
         self.engines_out: float | None = None  # when they quit by themselves
         self.stopped: float | None = None  # when they went off, for whatever reason
         self.moving_at = self.fought_at = self.critical_at = -1e9
@@ -179,10 +178,9 @@ class Callouts:
                 elif self.bare == 2 and not fight:
                     self.bare = 1
             boost = d.get("br") or 0
-            self.boost_low = not nav and not d.get("gn") and bool(d.get("bc") or self.boost_low and boost < 0.3)
             if boost > 0.35:
                 self.boost_said = False
-            if self.boost_low and not self.boost_said:
+            if d.get("bc") and not nav and not d.get("gn") and not self.boost_said:  # a tone; the bar on Combat shows the rest
                 self.boost_said = True
                 out += [] if quiet else ["boost_low"]
             if self.critical.crossed(d.get("hu"), quiet):
@@ -262,7 +260,7 @@ class Callouts:
 
     def show(self, d: dict, now: float) -> None:
         """The one thing to look at now, worst first."""
-        self.banner = self.note = None
+        self.banner = None
         if now - self.missile_at < LINGER:
             do = "" if "cd" not in d or d.get("gn") else ": NO DECOYS" if d["cd"] == "0" else ": DROP DECOYS"
             self.banner = ["MISSILE" + do, f"Decoys {d.get('cd', '-')}     Noise {d.get('cn', '-')}", RED + 4]
@@ -278,5 +276,3 @@ class Callouts:
             self.banner = ["SHIELDS OFF" if self.bare else "SHIELDS DOWN", f"Hull {100 * (d.get('hu') or 0):.0f}%", RED]
         elif now - self.news[0] < NEWS:
             self.banner = self.news[1]
-        if self.boost_low:
-            self.note = ["BOOST LOW", f"{100 * (d.get('br') or 0):.0f}% left", AMBER]

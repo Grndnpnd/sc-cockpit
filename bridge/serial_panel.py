@@ -468,8 +468,6 @@ def warn(values: dict, callouts: Callouts, session: dict | None = None) -> None:
         session["engines_out"] = bool(session.get("units")) and (callouts.banner or [""])[0] == "ENGINES OUT"
     if callouts.banner:
         values["wa"] = callouts.banner
-    if callouts.note:
-        values["bn"] = callouts.note
 
 
 def find_ship(class_name: str) -> str:
