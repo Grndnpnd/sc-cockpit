@@ -26,27 +26,30 @@ flight data, inside a render of the case: see [what has been tested](#what-has-b
 | **Combat, with missiles up** | **Scan** |
 | ![Combat tab](docs/img/screen-combat.png) | ![Scan tab](docs/img/screen-scan.png) |
 
-The pictures and the video use made-up flight data. The video is from before the Combat, Turret, Mining, Salvage and Scan
-tabs were added.
+The pictures and the video use made-up flight data. The video is from before the Combat, Turret and Scan
+tabs and the mining and salvage buttons were added.
 
 **The tabs follow what you are doing.** They come and go with your seat and the ship's mode, so you only see what you can use:
 
 - **Flight:** speed, heading, altitude and G graphs, fuel, warning lights, 16 buttons, a slider to engage quantum, and
   buttons to switch between SCM and NAV and to step through guns, missiles and scan. In space it says IN SPACE instead of
   an altitude.
-- **Combat:** opens when you go to missiles, fire or get hit. Your shields, hull, guns and countermeasures, with the weapon
-  settings.
+- **Combat:** opens when you go to missiles, fire, get hit or have a missile on you. Your shields, hull, guns and
+  countermeasures, with the weapon settings. In NAV a hit never changes the page, so the quantum slider stays where it is.
 - **Turret:** takes Combat's place in a gunner's seat, with that turret's guns and the buttons to enter remote turrets.
-- **Mining, Salvage, Scan:** open when the ship goes into that mode.
+- **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
-  Mining and salvage ships get their own set of buttons.
+  In a mining or salvage ship the buttons on the right follow the mode: flying, mining, salvage or scanning, with the
+  buttons to change mode always in the same place above them. While you work, the corners show your height, speed and
+  hydrogen, with the speed limit below.
 - **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
   aUEC earned this session.
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that can't work where you
   are.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
-- **A second tap** is always needed for eject, self-destruct, emergency exit and jettison, and for the power and engine
-  switches on the Flight, Ship and Combat pages.
+- **A second tap** is always needed for eject, self-destruct, emergency exit and jettison (they have a red edge), and for
+  cutting the power or the engines, wherever the button is. Switching those two back on takes one.
+- **No game running:** the panel shows moving stars, says why, and dims.
 
 **It talks and listens.** All of this is on the gear button, top left:
 
@@ -125,6 +128,7 @@ press, a page to show, or a mode to go to (`"mode": "guns"`, `"missile"` or `"qu
 | Flying with it: Flight, Ship and Pilot pages, SCM and NAV, a quantum jump, landing gear, VTOL, doors, missile and scan modes, the helmet light | In LIVE 5.0.205, one evening in a Constellation Centaurus |
 | Combat opening by itself when you fire or get hit, the Turret tab, the corner button | **Not in the game yet.** Only with made-up data and recorded flights |
 | Mining and salvage buttons, eject | In the game, in a Gatac Hyun: it accepted every mining and salvage button we pressed |
+| Those buttons on the Ship page, with height, speed and hydrogen | **Not in the game yet.** Only with recorded flights |
 | Ground vehicles, docking | **Not in the game yet** |
 | Voice commands | In the game: several, spoken on foot and from the pilot seat. The rest with recorded voices on the real panel. Words that sound like "Computer", such as "commuter", can still set it off |
 | Wi-Fi | In the game: unplugged the cable, used buttons over Wi-Fi, plugged it back in. About 14 ms there and back |

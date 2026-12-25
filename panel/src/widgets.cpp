@@ -166,16 +166,24 @@ void press(const char *action, uint32_t holdMs) { if (action && *action) s_onPre
 void buttonsDisarm(bool onlyIfOld) {
   if (!s_armed || (onlyIfOld && millis() - s_armed->armedAt < 3000)) return;
   lv_label_set_text(s_armed->text, s_armed->title.c_str());
-  int lit = max(s_armed->state, 0);  // back to the colour of its light
-  s_armed->state = -1;
-  s_armed->lamp(lit);
+  int was = s_armed->state;  // back to the colour of its light
+  s_armed->state = -2;
+  s_armed->lamp(max(was, 0));
+  s_armed->state = was;
   s_armed = nullptr;
+}
+
+// Switching power or the engines on needs no second tap. It sends the action that can only switch them on, never the
+// toggle, so an old light can not cut them.
+const char *switchOn(const std::string &toggle) {
+  return toggle == "v_power_toggle" ? "v_power_set_on" : toggle == "v_power_toggle_thrusters" ? "v_power_set_thrusters_on" : nullptr;
 }
 
 static void onButton(lv_event_t *e) {
   Button *b = (Button *)lv_event_get_user_data(e);
   if (lv_event_get_code(e) == LV_EVENT_PRESSED) { b->pressedAt = millis(); return; }
   if (b->name.empty()) return;
+  if (b->state == 0 && s_armed != b && switchOn(b->name)) { buttonsDisarm(); press(switchOn(b->name)); return; }
   // Eject, self destruct, emergency exit and jettison need a second tap within 3 seconds.
   if ((b->flags & FLAG_DANGER) && s_armed != b) {
     buttonsDisarm();
@@ -226,7 +234,7 @@ void Button::assign(const char *action, const char *lbl, int f, const char *ic) 
   name = action; title = lbl; flags = f;
   lv_label_set_text(text, lbl);
   if (icon) lv_label_set_text(icon, ic);
-  lv_obj_set_style_border_color(o, C(f & FLAG_DANGER ? 0x8A2A2A : 0x233540), 0);
+  lv_obj_set_style_border_color(o, C((f & (FLAG_DANGER | FLAG_QUIET)) == FLAG_DANGER ? 0x8A2A2A : 0x233540), 0);
   hide(o, name.empty());
   state = -1;
 }
@@ -237,7 +245,7 @@ void Button::lamp(int s) {
   uint32_t c = s == 1 ? GREEN : s == 2 ? AMBER : s == 3 ? RED : MUTED;
   if (icon) lv_obj_set_style_text_color(icon, C(c), 0);
   lv_obj_set_style_bg_color(o, C(s == 1 ? 0x0B2318 : s == 2 ? 0x2C2008 : s == 3 ? 0x3A1010 : CELL), 0);
-  lv_obj_set_style_border_color(o, C(s == 1 ? 0x24633E : s == 2 ? 0x8A6420 : s == 3 ? RED : 0x233540), 0);
+  lv_obj_set_style_border_color(o, C(s == 3 ? RED : (flags & (FLAG_DANGER | FLAG_QUIET)) == FLAG_DANGER ? 0x8A2A2A : s == 1 ? 0x24633E : s == 2 ? 0x8A6420 : 0x233540), 0);
   if (knob) {
     lv_obj_set_style_bg_color(knob, C(s ? c : DIM), 0);
     lv_anim_t a;
@@ -443,7 +451,7 @@ static void onDial(lv_event_t *e) {
   int h = lv_font_get_line_height(&ox84);
   lv_area_t la = {cx - 110, cy - h / 2 - 2, cx + 110, cy + h / 2};
   lv_draw_label(l, &ld, &la);
-  text(l, cx, cy + 50, &ox16, d->boosting ? AMBER : MUTED, d->boosting ? "BOOST" : "M/S");
+  text(l, cx, cy + 50, &ox16, d->boosting ? AMBER : MUTED, d->boosting ? "BOOST" : d->unit.empty() ? "M/S" : d->unit.c_str());
 }
 
 void Dial::make(lv_obj_t *parent, int x, int y, int size) {
@@ -458,12 +466,12 @@ void Dial::tick() {
   float s = fabsf(speed.target);
   int fit = STEPS[8];
   for (int v : STEPS) if (s <= v * 0.95f) { fit = v; break; }
-  if (fit > top.target || s < top.target * 0.12f) top.target = fit;
+  if (fit > top.target || (look ^ (unit.empty() ? 0 : 4)) & 4 || s < top.target * 0.12f) top.target = fit;
   float speedWas = speed.now, boostWas = boost.now;
   speed.step(0.2f, 0.4f);
   boost.step();
   bool rescaled = top.step(0.15f, 1);
-  uint32_t lookNow = (boosting ? 1 : 0) + (boost.now < 0.25f ? 2 : 0);
+  uint32_t lookNow = (boosting ? 1 : 0) + (boost.now < 0.25f ? 2 : 0) + (unit.empty() ? 0 : 4);
   if (rescaled || lookNow != look) {  // every number or colour changes
     look = lookNow;
     shown = lroundf(speed.now);

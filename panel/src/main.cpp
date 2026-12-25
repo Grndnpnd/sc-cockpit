@@ -21,14 +21,15 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.0";
+static const char *VERSION = "0.5.3";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
 
 struct Line { char text[16384]; size_t len; bool tooLong; };
 static Line *s_lines;  // [2]: from the cable, from Wi-Fi. In the big memory: the fast one is needed for Wi-Fi and voice
-static uint32_t s_lastState, s_pressId;
+static uint32_t s_lastState, s_lastIdle, s_pressId;
+static std::string s_idle;  // why the bridge has nothing to show: no game, or its menu
 static std::vector<VoicePhrase> s_phrases;
 
 static void hello() {
@@ -172,6 +173,7 @@ static void handle(char *line, bool wifi) {
   const char *t = m["t"] | "";
   linkUse(wifi);
   if (!strcmp(t, "s")) { s_lastState = millis(); uiState(m); }
+  else if (!strcmp(t, "idle")) { s_lastIdle = millis(); s_idle = m["m"] | ""; }
   else if (!strcmp(t, "a0")) uiActionsBegin();
   else if (!strcmp(t, "a")) uiActionsAdd(m["c"] | "Other", m["i"] | "", m["l"]);
   else if (!strcmp(t, "a1")) uiActionsEnd();
@@ -222,7 +224,7 @@ static void readLink(bool wifi) {
 static void listen(bool offline) {  // what the voice commands heard
   for (VoiceEvent e; voiceEvent(e);) {
     if (e.what == VoiceEvent::WAKE) { uiListening(true); out.printf(">{\"t\":\"woke\"}\n"); }
-    else if (offline) uiResult(false, "No bridge to send it to");
+    else if (offline) uiResult(false, s_lastIdle && millis() - s_lastIdle <= OFFLINE_MS ? s_idle.c_str() : "No bridge to send it to");
     else if (e.what == VoiceEvent::PHRASE) {
       soundPlay("ok");
       uiListening(false);
@@ -277,12 +279,13 @@ void loop() {
   readLink(false);
   readLink(true);
   uint32_t quiet = millis() - s_lastState;
-  static bool offline = true;
-  if (offline != (quiet > OFFLINE_MS || !s_lastState)) {
-    offline = !offline;
-    soundPlay(offline ? "link_down" : "link_up");
-    if (offline) uiOffline("Lost the bridge. Start it on the PC.");
-  }
+  static int away = 2;  // 0 showing the game, 1 the bridge has nothing to show, 2 no bridge
+  int was = away;
+  away = s_lastState && quiet <= OFFLINE_MS ? 0 : s_lastIdle && millis() - s_lastIdle <= OFFLINE_MS ? 1 : 2;
+  bool offline = away > 0;
+  if (away != was && away != 1) soundPlay(offline ? "link_down" : "link_up");
+  if (away == 1) uiOffline(s_idle.c_str());
+  else if (away == 2 && was != 2) uiOffline("Lost the bridge. Start it on the PC.");
   listen(offline);
   power(offline, quiet);
   lv_timer_handler();

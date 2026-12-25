@@ -23,7 +23,7 @@ static uint32_t s_toastAt, s_toastFor;
 static BatteryPill s_pill[2];  // on the gear button, and on the one of the starfield
 static Text s_link, s_ship, s_maker, s_place, s_path, s_uec, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
-    s_limitDown[2], s_limitUp[2], s_mode[3], s_job[3], s_resetG;
+    s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_resetG;
 
 // flight
 static Dial s_dial;
@@ -44,10 +44,10 @@ static int s_faces;
 static bool s_tools;  // mining or salvage buttons are standing in for the right-hand switches
 static bool s_hit, s_enginesOn, s_lightsOn, s_aboard;
 static float s_thrust;
-static Text s_hull, s_guns, s_decoy, s_noise;
+static Text s_hull, s_guns, s_decoy, s_noise, s_cornerName[3];
 // combat, and the mining / salvage / scan tab
 static lv_obj_t *s_ring2, *s_hullBar, *s_boostBar, *s_pip[5][10], *s_gunList, *s_banner;
-static Text s_shield2, s_hull2, s_decoy2, s_noise2, s_gun[5], s_gunNote[5], s_gunCount[5], s_bannerTop, s_bannerSub, s_speed2, s_g2, s_alt2, s_tile[6];
+static Text s_shield2, s_hull2, s_decoy2, s_noise2, s_gun[5], s_gunNote[5], s_gunCount[5], s_bannerTop, s_bannerSub, s_speed2, s_unit2, s_g2, s_alt2, s_tile[6];
 // pilot
 static Ecg s_ecg;
 static Text s_down, s_bpm, s_heart, s_name, s_helmet, s_conTitle, s_conStep, s_conGiver, s_conClock, s_balance, s_delta, s_event[5], s_env[6], s_envName[6];
@@ -195,10 +195,10 @@ static void modeButtons(lv_obj_t *p, int n) {
   for (Button *b : {&s_mode[n], &s_job[n]}) lv_obj_set_style_text_font(b->text, &ox20, 0);
 }
 
-static void limitButtons(lv_obj_t *p, int n) {
-  s_limitDown[n].make(p, 312, 342, 80, 50, LOOK_TEXT);
+static void limitButtons(lv_obj_t *p, int n, int left = 312, int right = 632, int y = 342, int w = 80, int h = 50) {
+  s_limitDown[n].make(p, left, y, w, h, LOOK_TEXT);
   s_limitDown[n].assign("v_ifcs_speed_limiter_down", "LIMIT -", FLAG_HOLD, "");
-  s_limitUp[n].make(p, 632, 342, 80, 50, LOOK_TEXT);
+  s_limitUp[n].make(p, right, y, w, h, LOOK_TEXT);
   s_limitUp[n].assign("v_ifcs_speed_limiter_up", "LIMIT +", FLAG_HOLD, "");
 }
 
@@ -259,7 +259,7 @@ static void onShields(lv_event_t *e) {
   int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
   int r = lv_area_get_width(&a) / 2 - 4, n = max(1, s_faces);
   float size = 360.0f / n, gap = n > 1 ? 5 : 0;
-  // The API does not say which face is which: drawn front first, then clockwise.
+  // The bridge sends them front first, then clockwise.
   for (int i = 0; i < n; i++) {
     float f = i < s_faces ? s_face[i].now : 0, mid = 270 + i * size, half = (size - gap) / 2;
     arc(l, cx, cy, r, 14, mid - half, mid + half - 0.1f, s_hit ? 0x4A1010 : TRACK, LV_OPA_COVER);
@@ -317,6 +317,7 @@ static void zone(lv_obj_t *p, int x, int y, int w, int h, const char *action) {
 
 // Touching the engines switches them off, so it takes two taps within 3 seconds.
 static void onStern(lv_event_t *e) {
+  if (!s_enginesOn && !s_sternAt) { press(switchOn("v_power_toggle_thrusters")); return; }
   if (s_sternAt) {
     sternDisarm();
     onPart(e);
@@ -346,8 +347,9 @@ static void light(lv_obj_t *b, uint32_t color) {
   lv_obj_set_style_border_color(b, C(color), 0);
 }
 
-static Text corner(lv_obj_t *p, int x, int y, const char *name, lv_text_align_t align) {
-  label(p, x, y, 110, &ox14, MUTED, name, align);
+static Text corner(lv_obj_t *p, int x, int y, const char *name, lv_text_align_t align, Text *title = nullptr) {
+  lv_obj_t *n = label(p, x, y, 110, &ox14, MUTED, name, align);
+  if (title) title->o = n;
   Text t;
   t.o = label(p, x, y + 17, 110, &ox30, WHITE, "-", align);
   return t;
@@ -370,16 +372,17 @@ static void buildShip(lv_obj_t *p) {
   lv_obj_set_style_bg_opa(s_stern, LV_OPA_80, 0);
   lv_obj_remove_flag(s_stern, LV_OBJ_FLAG_CLICKABLE);
   label(s_stern, 0, 30, 300, &ox20, WHITE, "TAP AGAIN", LV_TEXT_ALIGN_CENTER);
-  label(s_stern, 0, 58, 300, &ox16, WHITE, "to switch the engines", LV_TEXT_ALIGN_CENTER);
+  label(s_stern, 0, 58, 300, &ox16, WHITE, "to cut the engines", LV_TEXT_ALIGN_CENTER);
   hide(s_stern, true);
   s_badge[0] = badge(s_ring, 176, IC_GUN, "v_power_toggle_weapons");
   s_badge[1] = badge(s_ring, 249, IC_DOOR, "v_toggle_all_doors");
   s_badge[2] = badge(s_ring, 322, IC_GEAR, "v_toggle_landing_system");
 
-  s_decoy = corner(p, 232, 8, "DECOYS", LV_TEXT_ALIGN_LEFT);
-  s_noise = corner(p, 682, 8, "NOISE", LV_TEXT_ALIGN_RIGHT);
+  s_decoy = corner(p, 232, 8, "DECOYS", LV_TEXT_ALIGN_LEFT, &s_cornerName[0]);
+  s_noise = corner(p, 682, 8, "NOISE", LV_TEXT_ALIGN_RIGHT, &s_cornerName[1]);
   s_hull = corner(p, 232, 490, "HULL", LV_TEXT_ALIGN_LEFT);
-  s_guns = corner(p, 682, 490, "GUNS READY", LV_TEXT_ALIGN_RIGHT);
+  s_guns = corner(p, 682, 490, "GUNS READY", LV_TEXT_ALIGN_RIGHT, &s_cornerName[2]);
+  limitButtons(p, 2, 232, 720, 444, 72, 44);
   for (int i = 0; i < SHIP_N; i++) s_shipBtn[i].make(p, i < 5 ? 8 : 804, 8 + (i % 5) * 88, 212, 80, LOOK_SWITCH);
   for (int i = 0; i < TOOL_N; i++) {
     s_toolBtn[i].make(p, 804 + (i % 2) * 108, 8 + (i / 2) * 73, 104, 67, LOOK_ICON);
@@ -426,7 +429,7 @@ static void buildCombat(lv_obj_t *p) {
 
   lv_obj_t *v = card(p, 724, 8, 292, 190, "SPEED");
   s_speed2.o = label(v, 0, 34, 292, &ox84, WHITE, "0", LV_TEXT_ALIGN_CENTER);
-  label(v, 236, 9, 44, &ox14, MUTED, "m/s", LV_TEXT_ALIGN_RIGHT);
+  s_unit2.o = label(v, 100, 9, 180, &ox14, MUTED, "", LV_TEXT_ALIGN_RIGHT);
   label(v, 12, 142, 80, &ox14, MUTED, "BOOST");
   s_boostBar = box(box(v, 12, 164, 268, 12, TRACK, 3), 0, 0, 1, 12, GREEN, 3);
   lv_obj_t *w = card(p, 724, 206, 292, 188);
@@ -663,6 +666,7 @@ static void setFlight(JsonObjectConst s, bool ship) {
   for (Button &b : s_mode) retitle(b, s["mm"] | "-");
   for (Button &b : s_job) retitle(b, s["om"] | "-");
   s_dial.speed.target = s["sp"] | 0.0f;
+  s_dial.unit = s["su"] | "";
   s_dial.boost.target = s["br"] | 0.0f;
   s_dial.boosting = s["bx"] | 0;
   s_tape.target = s["hd"] | 0.0f;
@@ -722,9 +726,18 @@ static void setShip(JsonObjectConst s, bool ship) {
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
   s_hull.set(ship ? t : "-");
   s_hull.tint(!ship ? DIM : hull < 0.3f ? RED : hull < 0.6f ? AMBER : WHITE);
-  s_guns.set(s["gu"] | "-");
-  s_decoy.set(s["cd"] | "-");
-  s_noise.set(s["cn"] | "-");
+  // Mining, salvaging or scanning: [title, value, level] of height, speed and fuel take the place of the fighting numbers.
+  JsonArrayConst work = s["cr"];
+  static const char *TITLES[] = {"DECOYS", "NOISE", "GUNS READY"}, *KEYS[] = {"cd", "cn", "gu"};
+  Text *value[] = {&s_decoy, &s_noise, &s_guns};
+  for (int i = 0; i < 3; i++) {
+    JsonArrayConst c = work[i];
+    int level = c[2] | 0;
+    s_cornerName[i].set(c.isNull() ? TITLES[i] : c[0] | "");
+    value[i]->set(c.isNull() ? s[KEYS[i]] | "-" : c[1] | "-");
+    value[i]->tint(level == 3 ? RED : level == 2 ? AMBER : WHITE);
+  }
+  for (Button *b : {&s_limitDown[2], &s_limitUp[2]}) hide(b->o, work.isNull());
 }
 
 static void fill(lv_obj_t *bar, float f, uint32_t color) {
@@ -1003,7 +1016,8 @@ static void animate(lv_timer_t *) {  // 30 times a second
   else if (s_current == COMBAT) {
     moveShields(s_ring2);
     animateNumbers(s_speed2, s_g2, s_alt2, "");
-  } else if (s_current == JOB) animateNumbers(s_tile[0], s_tile[2], s_tile[1], " m/s");
+    s_unit2.set(s_dial.unit.empty() ? "m/s" : s_dial.unit.c_str());
+  } else if (s_current == JOB) animateNumbers(s_tile[0], s_tile[2], s_tile[1], s_dial.unit.empty() ? " m/s" : "k km/s");
 }
 
 static void slowTick(lv_timer_t *) {  // 4 times a second

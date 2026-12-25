@@ -22,7 +22,7 @@ from pathlib import Path
 import panel_link
 from callouts import Callouts
 from panel_link import UsbLink, WifiLink, find_port, open_port  # noqa: F401 (the test tools use open_port)
-from tabs import ALL, COMBAT, FLIGHT, PILOT, SHIP, Tabs
+from tabs import ALL, COMBAT, FLIGHT, JOB, PILOT, SHIP, Tabs
 
 BUTTONS_FILE = Path(__file__).resolve().parent / "buttons.json"
 
@@ -62,6 +62,10 @@ DEFAULT_ACCENT = 0x3FD0E6
 SHIPS = Path(__file__).resolve().parent.parent / "assets" / "ships" / "panel"
 PIECE = 1500  # bytes of picture per message; the same number is in the panel's main.cpp
 DANGER = re.compile(r"eject|self_destruct|emergency_exit|jettison")
+CUTS = re.compile(r"^v_power_(toggle|set_off|toggle_thrusters|set_thrusters_off)$")  # can stop the engines in the air
+WORK = ("mining", "salvage")
+GUNS_OFF = ("missile", "scanning", *WORK)
+IDLE_AFTER, MENU_AFTER = 60, 300  # seconds without a game, or at its menu, until the panel gets its moving stars and dims
 OFF, GREEN, AMBER, RED = 0, 1, 2, 3
 
 
@@ -108,7 +112,7 @@ def human(action: str) -> str:
 
 def flags(action: dict) -> int:
     name = action.get("action_name", "")
-    return (1 if action.get("holdable") else 0) | (2 if DANGER.search(name) else 0)
+    return (1 if action.get("holdable") else 0) | (2 if DANGER.search(name) else 6 if CUTS.search(name) else 0)  # 4: no red edge
 
 
 def load_buttons() -> dict:
@@ -127,40 +131,56 @@ def deployed(state) -> int:
 def ship_jobs(snap: dict, buttons: dict, session: dict) -> list[str]:
     """Mining, salvage or both, if the ship you are in is made for it or you have used that mode in it."""
     ship = (((snap["state"].get("vehicle") or {}).get("state") or {}).get("class_name") or "").lower()
-    known, used = {ship, find_ship(ship)} if ship else set(), session.get("jobs", {}).get(ship)
-    return [j for j, group in (buttons.get("tools") or {}).items() if known & set(group["ships"]) or j == used]
-
-
-def job_buttons(job: str, buttons: dict) -> list[dict]:
-    """The Mining, Salvage or Scan tab."""
-    return buttons["scan"] if job == "scanning" else buttons["tools"][job]["buttons"] if job else []
+    if not ship:
+        return []
+    mode = tail(((snap["state"].get("actor") or {}).get("state") or {}).get("operator_mode"), "ACTOR_OPERATOR_MODE_")
+    used = session.setdefault("jobs", {}).setdefault(ship, set())
+    if mode in WORK:
+        used.add(mode)
+    return [j for j in WORK if {ship, find_ship(ship)} & set(buttons["tools"][j]["ships"]) or j in used]
 
 
 def pick_tools(snap: dict, buttons: dict, session: dict) -> list[dict]:
-    """The Ship page's tool buttons: mining or salvage ones in a ship made for it, none in a fighter.
+    """The Ship page's right-hand column in a ship made for mining or salvage; nothing in any other ship.
 
-    The game also says when you are in mining or salvage mode, so a ship missing from the lists in
-    buttons.json still gets its buttons the first time you use that mode in it. Out of a ship, the
-    page keeps what it had.
+    The top four never change: Fly, the ship's job, Scan mode, and its second job or SCM/NAV. So the one you tap stays
+    under your finger. The other eight follow the mode the ship is in. Out of a ship, the page keeps what it had.
     """
-    st = snap["state"]
-    ship = (((st.get("vehicle") or {}).get("state") or {}).get("class_name") or "").lower()
-    if not ship:
+    ship = (snap["state"].get("vehicle") or {}).get("state") or {}
+    if not ship.get("class_name"):
         return session.get("tools", [])
-    groups = buttons.get("tools") or {}
-    mode = tail(((st.get("actor") or {}).get("state") or {}).get("operator_mode"), "ACTOR_OPERATOR_MODE_")
-    used = session.setdefault("jobs", {})
-    if mode in groups:
-        used[ship] = mode
-    known = {ship, find_ship(ship)}
-    jobs = [job for job, group in groups.items() if known & set(group["ships"])]
-    job = used.get(ship) or (jobs[0] if jobs else None)
-    rows = groups[job]["buttons"] if job else []
-    others = [j for j in jobs if j != job]
-    if job and others:  # a ship that does both: the last button changes to the other job
-        rows = rows[:-1] + [groups[others[0]]["buttons"][0]]
+    tools, jobs = buttons["tools"], ship_jobs(snap, buttons, session)
+    mode = tail(((snap["state"].get("actor") or {}).get("state") or {}).get("operator_mode"), "ACTOR_OPERATOR_MODE_")
+    rows = []
+    if jobs:
+        mode = mode if mode in (*WORK, "scanning") else "flying"
+        master = tail((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_")
+        switch = {**tools["master"], "label": "In NAV" if master == "navigation" else "In SCM"}
+        top = [tools[k]["mode"] for k in ("flying", jobs[0], "scanning")] + [tools[jobs[1]]["mode"] if len(jobs) > 1 else switch]
+        spare = [] if mode == "salvage" else [switch] if len(jobs) > 1 else [tools["limiter"]]  # salvage fills all eight
+        has_vtol = ((ship.get("flight") or {}).get("state") or {}).get("vtol") is not None
+        rows = top + [tools["no_vtol"] if b.get("lamp") == "vtol" and not has_vtol else b for b in tools[mode]["buttons"]] + spare
     session["tools"] = rows
     return rows
+
+
+def game_time(snap: dict) -> float:
+    """The game's own clock, in seconds: steadier than when a frame happened to arrive here."""
+    return int((snap.get("header") or {}).get("game_time_unix_ms") or 0) / 1000 or snap["server_time"]
+
+
+def jump_speed(travel: dict, now: float, session: dict) -> float:
+    """How fast you really go in a quantum jump, in thousands of km/s. The game's speed stands still at about 1000 m/s
+    then, so this is how much the distance left went down over the last second."""
+    left, seen = travel.get("remaining_distance_m"), session.setdefault("left", [])
+    if left is None:
+        return 0.0
+    if not seen or now > seen[-1][0]:
+        seen.append((now, float(left)))
+    while len(seen) > 2 and seen[-1][0] - seen[1][0] >= 1:
+        seen.pop(0)
+    (t0, d0), (t1, d1) = seen[0], seen[-1]
+    return max(0.0, (d0 - d1) / (t1 - t0) / 1e6) if t1 - t0 > 0.2 else 0.0
 
 
 def gun_groups(guns: list[dict], mode: str = "") -> list[list]:
@@ -175,9 +195,9 @@ def gun_groups(guns: list[dict], mode: str = "") -> list[list]:
         row[3] += bool(gun.get("is_powered"))
         row[4] += 1
     for row in groups.values():
-        if mode == "missile":  # guns never fire in missile mode, so do not show them as reloading
+        if mode in GUNS_OFF:  # guns never fire in these modes, so do not show them as reloading
             row[2:4] = 0, 0
-        row.append("off" if mode == "missile" else f"{row[2]} of {row[4]} ready" if row[3] else "no power")
+        row.append("off" if mode in GUNS_OFF else f"{row[2]} of {row[4]} ready" if row[3] else "no power")
     return sorted(groups.values(), key=lambda r: -r[5])[:5]
 
 
@@ -196,8 +216,8 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     live = status == "live"
 
     # top bar
-    out = {"t": "s", "ln": "demo" if snap["mock"] else "live" if live else "no game",
-           "lc": 2 if live else 1 if status == "connecting" else 0,
+    out = {"t": "s", "ln": "demo" if snap["mock"] else "live" if live else "no data" if status == "stalled" else "no game",
+           "lc": 2 if live else 1 if status in ("connecting", "stalled") else 0,
            "v": int(bool(veh)), "a": int(bool(actor))}
     on_foot = tail(astate.get("locomotion"), "ACTOR_LOCOMOTION_STATE_").capitalize()
     out["sh"] = plain(veh.get("name")) or (on_foot if actor else "At the menu" if live else "Game not running")
@@ -219,7 +239,14 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     job = tail(astate.get("operator_mode"), "ACTOR_OPERATOR_MODE_") if veh else ""
     out["om"] = JOBS.get(job, job[:7].upper() or "-")
     boost = ins.get("boost") or {}
-    out["sp"], out["br"], out["bx"] = real(ins.get("speed"), 1), ratio(boost.get("reserves")), int(bool(boost.get("engaged")))
+    travel = veh.get("quantum_travel") or {}
+    jumping = tail(travel.get("state"), "QUANTUM_TRAVEL_STATE_") == "traveling"
+    out["sp"] = real(ins.get("speed"), 1)
+    if session is not None and not jumping:
+        session.pop("left", None)
+    elif session is not None and session.get("units"):  # firmware that can show another unit
+        out["sp"], out["su"] = real(jump_speed(travel, game_time(snap), session), 1), "THOUSAND KM/S"
+    out["br"], out["bx"] = ratio(boost.get("reserves")), int(bool(boost.get("engaged")))
     out["hd"], out["vs"] = real(ins.get("heading"), 1), real(ins.get("vertical_speed_indicator"), 1)
     # Altitude above sea level is only sent near a planet; otherwise show the radar's height above ground.
     # With no ground in reach the game sends the biggest number a float can hold: "ar" 2, IN SPACE on the panel.
@@ -256,13 +283,17 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     gear, vtol = deployed(fstate.get("gear")), deployed(fstate.get("vtol"))
     lights = int(bool(veh.get("lights_enabled")))
     out["an"] = [annunciator(k) for k in ANN_KEYS]
-    out["sf"] = [ratio(f) for f in ((veh.get("shields") or {}).get("faces") or [])[:6]]
+    # RSI sends the faces as front, back, left, right. The panel draws them clockwise from the front.
+    faces = [ratio(f) for f in ((veh.get("shields") or {}).get("faces") or [])[:6]]
+    out["sf"] = [faces[i] for i in (0, 3, 1, 2)] if len(faces) == 4 else faces
     out["hu"] = ratio(veh.get("health"))
     out["gu"] = f"{ready}/{len(guns)}" if guns else "-"
     out["gl"] = gun_groups(guns, job)
     # What the ship is set to fire, over the gun list. The game does not send missiles left, armed or locked.
     if job == "missile":
         out["bn"] = ["MISSILES", "Guns are off. Tap Guns to go back."]
+    elif job in GUNS_OFF:
+        out["bn"] = [f"{job.upper()} MODE", "Guns are off. Tap Guns to fight."]
     out["so"] = int(bool(power.get("shield_generators")))
     out["sv"] = ratio((veh.get("shields") or {}).get("level"))
     for c in weapons.get("countermeasures") or []:
@@ -272,6 +303,14 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     # Parts of the ship drawing: engines, lights, guns (0 off, 1 powered, 2 ready to fire), doors, gear.
     out["sx"] = [int(bool(power.get("engines"))), lights, 2 if ready else int(any(w.get("is_powered") for w in guns)),
                  int(is_open), gear]
+
+    if tools and job in (*WORK, "scanning"):  # at work: how high, how fast and how much fuel, in the Ship page's corners
+        fuel = out.get("h2")
+        near = annunciator("prox") & 3
+        rate = abs(float(ins.get("speed") or 0))
+        out["cr"] = [["HEIGHT", "SPACE" if space else f"{height / 1000:.0f} km" if abs(height) >= 10000 else f"{height:.0f} m", near if near > 1 else OFF],
+                     ["SPEED M/S", f"{rate:.1f}" if rate < 10 else f"{rate:.0f}", OFF],
+                     ["HYDROGEN", "-" if fuel is None else f"{100 * fuel:.0f}%", RED if (fuel or 1) < 0.1 else AMBER if (fuel or 1) < 0.25 else OFF]]
 
     # pilot
     def gauge(key):
@@ -323,7 +362,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         "fade_pips": int(bool(aim.get("use_fading_pips"))), "big_ui": int(bool(aim.get("magnified_ui"))),
         "night": int(bool((st.get("turret") or {}).get("light_amplification"))), "helmet": out.get("he", 0),
         "mining": int(job == "mining"), "salvaging": int(job == "salvage"), "scanning": int(job == "scanning"),
-        "flying": int(job in ("flight", "combat")),
+        "flying": int(job not in (*WORK, "scanning")),
         "gear": gear, "vtol": vtol, "lights": lights, "doors": AMBER if is_open else OFF, "doors_open": int(is_open),
         "locks": int(is_locked), "nav": int(mode == "navigation"),
         "quantum": AMBER if out["qs"] == "aligning" else int(out["qs"] == "traveling"),
@@ -443,6 +482,10 @@ def voice_messages(commands: list[dict]) -> list[dict]:
     return ([{"t": "v0"}] + [{"t": "v", "l": rows[i:i + 40]} for i in range(0, len(rows), 40)] + [{"t": "v1", "l": listed}])
 
 
+MODE_BUTTONS = {"v_set_flight_mode": ("FLIGHT", "COMBAT"), "v_set_guns_mode": ("COMBAT",), "v_set_mining_mode": ("MINING",),
+                "v_set_salvage_mode": ("SALVAGE",), "v_set_scan_mode": ("SCANNING",)}
+
+
 class SerialPanel:
     """Feeds one panel and passes its button presses to the game. The USB cable comes first; Wi-Fi is used while there
     is no cable, if the panel knows your network and was connected by cable once."""
@@ -464,6 +507,7 @@ class SerialPanel:
         self.sent_ship: str | None = None
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
         self.shown_tabs: set[int] = set()
+        self.played, self.was_live = time.monotonic(), False  # when there was last something to show
         self.lock = threading.Lock()  # pyserial breaks if two threads write at once
 
     def write(self, *messages: dict) -> None:
@@ -495,8 +539,9 @@ class SerialPanel:
         if msg.get("t") == "hello" and msg.get("dev") == "sc-panel":
             print(f"[panel] {self.link.kind} {self.link.name}: firmware {msg.get('fw')}, touch "
                   f"{'ok' if msg.get('touch') else 'NOT FOUND'} {msg.get('err') or ''}".rstrip(), flush=True)
-            version = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:2])
+            version = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:3])
             self.has_tabs, self.can_talk = version >= (0, 4), version >= (0, 5)
+            self.session["units"] = version >= (0, 5, 3)
             if msg.get("ip"):
                 panel_link.remember_address(str(msg["ip"]))
             if self.can_talk and self.link.kind == "USB" and msg.get("kid") != panel_link.key_id(self.key):
@@ -527,11 +572,24 @@ class SerialPanel:
                 note = {"auto": "Tabs follow your seat", "everything": "Showing every tab"}.get(role, f"Tabs for a {role}")
                 await asyncio.to_thread(self.write, {"t": "r", "ok": True, "m": note})
                 return
+            if name.startswith("v_set_"):
+                self.tabs.tapped = time.monotonic()
+            elif name.startswith("v_operator_mode_cycle"):
+                self.tabs.cycled = time.monotonic()
             result = await self.hub.trigger(name, msg.get("h") or None)
             ok = result["status"] == "OK"
             print(f"[panel] {name} -> {result['status']}", flush=True)
             text = human(name) if ok else f"{human(name)}: {result['status'].replace('_', ' ').lower()}"
             await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)})
+            if ok and name in MODE_BUTTONS:
+                self.watching = asyncio.create_task(self.changed(MODE_BUTTONS[name], self.hub.pressed))
+
+    async def changed(self, wanted: tuple, count: int) -> None:
+        """The game answers OK to a mode button even when nothing happens, so look, and say so. It never presses again."""
+        await asyncio.sleep(1.2)
+        now = self.hub.operator_mode().replace("ACTOR_OPERATOR_MODE_", "")
+        if now and now not in wanted and self.hub.pressed == count:
+            await asyncio.to_thread(self.write, {"t": "r", "ok": False, "m": "The ship did not change mode"})
 
     async def said(self, msg: dict) -> None:
         """The panel recognised one of the voice commands."""
@@ -556,8 +614,20 @@ class SerialPanel:
         text = command["say"][0].capitalize() + ("" if ok else f": {status.replace('_', ' ').lower() if status.isupper() else status}")
         await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)}, *([] if ok else [{"t": "snd", "n": "unable"}]))
 
+    def resting(self, snap: dict) -> str:
+        """Why there has been nothing to show for a while, or ""."""
+        live, now = snap["link"]["status"] == "live", time.monotonic()
+        if live and (snap["mock"] or snap["state"].get("actor") or snap["state"].get("vehicle")):
+            self.played = now
+        if not live and self.was_live:  # the game was just closed
+            self.played = max(self.played, now)
+        self.was_live = live
+        if now - self.played < (MENU_AFTER if live else IDLE_AFTER):
+            return ""
+        return "At the game's main menu" if live else "Star Citizen is not running, or telemetry is off"
+
     async def feed(self) -> None:
-        asked = 0.0
+        asked = asked_idle = 0.0
         while True:
             await asyncio.sleep(1 / self.rate)
             if not self.ready:
@@ -566,7 +636,13 @@ class SerialPanel:
                     await asyncio.to_thread(self.write, {"t": "hi"})
                 continue
             snap = self.hub.snapshot()
-            view = {**self.tabs.update(snap["state"]), "role": self.tabs.role} if self.has_tabs else None
+            if resting := self.resting(snap):  # no frames: the panel shows its moving stars and dims, never a still page
+                if time.monotonic() - asked_idle > (1 if self.session.get("units") else 10):
+                    asked_idle = time.monotonic()  # firmware before 0.5.3 only knows "Lost the bridge": say now and then what it is
+                    await asyncio.to_thread(self.write, {"t": "idle", "m": resting} if self.session.get("units") else {"t": "r", "ok": True, "m": resting})
+                continue
+            jobs = ship_jobs(snap, self.buttons, self.session)
+            view = {**self.tabs.update(snap["state"], jobs=jobs), "role": self.tabs.role} if self.has_tabs else None
             if self.sent_actions is not self.hub.actions:
                 self.sent_actions = self.hub.actions
                 self.sent_tools, self.sent_extra, self.sent_groups = None, {}, None  # they carry each action's flags too
@@ -575,7 +651,6 @@ class SerialPanel:
                 if self.can_talk:
                     self.voice = voice_commands(self.buttons, self.sent_actions)
                     await asyncio.to_thread(self.write, *voice_messages(self.voice))
-            jobs = ship_jobs(snap, self.buttons, self.session)
             every = {a.get("category") or "other" for a in self.sent_actions or ()}
             groups = {c for c in every if not view or self.tabs.allowed(view, c, jobs)}
             if groups != self.sent_groups:
@@ -583,7 +658,7 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, *action_messages(self.sent_actions or [], groups.__contains__))
             extra = {}
             if view:
-                extra = {"combat": self.buttons[view["fight"]], "job": job_buttons(view["job"], self.buttons)}
+                extra = {"combat": self.buttons[view["fight"]], "job": self.buttons["scan"] if any(t[0] == JOB for t in view["tabs"]) else []}
                 changed = {k: rows for k, rows in extra.items() if rows and rows != self.sent_extra.get(k)}
                 if changed:
                     self.sent_extra.update(changed)

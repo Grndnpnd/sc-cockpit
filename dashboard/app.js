@@ -68,7 +68,7 @@ const catLabel = (c) => CAT_LABEL[c] || c.replace(/^spaceship_/, "").replace(/_/
 const catRank = (c) => { const i = CAT_ORDER.indexOf(c); return i < 0 ? 99 : i; };
 
 // A stray touch must never eject you or blow up the ship: these need a second tap.
-const DANGER = /eject|self_destruct|emergency_exit/;
+const DANGER = /eject|self_destruct|emergency_exit|jettison|^v_power_(toggle|set_off|toggle_thrusters|set_thrusters_off)$/;
 
 // ---------- static scaffolding ----------
 $("ann").innerHTML = ANN_KEYS.map((k) => `<div class="ann" id="ann-${k}">${k.toUpperCase()}</div>`).join("");
@@ -150,7 +150,8 @@ function render(msg) {
   pill("st-lock", dLock === "locked" ? "on" : "", dLock ? (dLock === "locked" ? "Locked" : "Unlocked") : "Lock —");
 
   // flight
-  $("speed").textContent = num(ins.speed);
+  const jumping = enumTail((veh.quantum_travel || {}).state, "QUANTUM_TRAVEL_STATE_") === "traveling";
+  $("speed").textContent = jumping ? "quantum" : num(ins.speed);  // the game's number stands still in a jump
   $("alt").textContent = ins.altitude !== undefined ? num(ins.altitude) + " m" : "—";
   $("ralt").textContent = ins.radar_altitude > 1e30 ? "in space" : num(ins.radar_altitude) + " m";
   $("vsi").textContent = num(ins.vertical_speed_indicator, 1);

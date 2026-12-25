@@ -68,7 +68,7 @@ Seen in LIVE 5.0.205:
   stayed UNLOCKED (12-22, Constellation Centaurus). Whether the doors really lock is not known.
 - `intoxication_level` is a whole number, not the percentage: 0 while the game showed 35%, then 1 at about 50%, when vision went
   blurry (12-22). Higher levels not seen yet.
-- Not known: which shield face is which. The panel draws them front first, then clockwise, which is a guess.
+- Shield faces come as front, back, left, right (RSI's own documentation). A Constellation always sent four equal ones (12-23).
 - The `misl` light is steady red while somebody has a missile lock on you and flashes red while a missile is on its way (12-23).
   Four or five missiles that missed earlier did not move it at all. `hit` flashes red for about a second with each hit.
 - `DOWNED` is not sent when you are downed (12-23): `health.current` goes to 0, climbs again when somebody revives you, or

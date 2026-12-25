@@ -72,7 +72,7 @@ struct Lamp {
 };
 
 // ---------- buttons ----------
-enum { FLAG_HOLD = 1, FLAG_DANGER = 2 };
+enum { FLAG_HOLD = 1, FLAG_DANGER = 2, FLAG_QUIET = 4 };  // quiet: a second tap, but no red edge until the first
 enum ButtonLook { LOOK_ICON, LOOK_SWITCH, LOOK_TEXT };
 struct Button {
   lv_obj_t *o = nullptr, *text = nullptr, *icon = nullptr, *track = nullptr, *knob = nullptr;
@@ -86,6 +86,7 @@ struct Button {
 };
 typedef void (*PressHandler)(const char *action, uint32_t holdMs);
 void buttonsBegin(PressHandler onPress);
+const char *switchOn(const std::string &toggle);  // null: not a power or engine switch
 void buttonsDisarm(bool onlyIfOld = false);
 void press(const char *action, uint32_t holdMs = 0);
 
@@ -142,6 +143,7 @@ struct Dial {  // speed, with a boost ring inside
   lv_obj_t *o = nullptr;
   Glide speed, boost, top;
   bool boosting = false;
+  std::string unit;  // instead of M/S, if the bridge says so
   int shown = -1;
   uint32_t look = 0;
   void make(lv_obj_t *parent, int x, int y, int size);

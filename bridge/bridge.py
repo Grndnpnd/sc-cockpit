@@ -95,18 +95,24 @@ class Hub:
         self.actions: list[dict] = []
         self.actions_error = ""
         self.link = {"status": "starting", "detail": "", "since": time.time()}
-        self.frames = 0
+        self.frames, self.last_frame = 0, 0.0
         self.stub: pbg.GameTelemetryServiceStub | None = None
         self.metadata: list[tuple[str, str]] = []
         self.clients: set[web.WebSocketResponse] = set()
         self.dirty = True
         self.mock_toggles: dict = {}
         self.helmet = HelmetLog(None)
-        self.pressed = 0
+        self.pressed, self.stepped = 0, 0.0
         self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
         self.contract: tuple[int, dict] | None = None  # (revision, details) as last sent
 
     # -- game side -------------------------------------------------------
+    def clear(self) -> None:
+        """The game is gone or stuck: forget the last picture, so nothing old is shown as if it were now."""
+        self.state = {s: None for s in SECTIONS}
+        self.contract = self.down = None
+        self.dirty = True
+
     def set_link(self, status: str, detail: str = "") -> None:
         if (status, detail) != (self.link["status"], self.link["detail"]):
             self.link = {"status": status, "detail": detail, "since": time.time()}
@@ -114,7 +120,7 @@ class Hub:
             self.dirty = True
 
     def apply(self, frame: pb.TelemetryStreamResponse) -> None:
-        now = time.time()
+        now = self.last_frame = time.time()
         self.frames += 1
         if frame.HasField("header"):
             self.header = to_dict(frame.header)
@@ -195,7 +201,7 @@ class Hub:
         return {
             "type": "state",
             "mock": self.mock,
-            "link": self.link,
+            "link": {**self.link, "status": "stalled"} if self.stalled() else self.link,
             "frames": self.frames,
             "header": self.header,
             "seen": self.seen,
@@ -205,6 +211,10 @@ class Hub:
             "helmet": self.helmet_state(),
             "down": self.down,
         }
+
+    def stalled(self) -> bool:
+        """Connected, but the last frame is old: do not call it live."""
+        return not self.mock and self.link["status"] == "live" and time.time() - max(self.last_frame, self.link["since"]) > 3
 
     def helmet_state(self) -> str:
         """"on", "off", or "" when not sure or not in the game."""
@@ -230,11 +240,7 @@ class Hub:
         OK to the action and does nothing (seen live 12-23), because guns mode is the plain one there."""
         master = ((self.state["vehicle"] or {}).get("state") or {}).get("master_mode") or {}
         scm = str(master.get("mode", "")).endswith("_SCM")
-        before, count = self.operator_mode(), self.pressed
-        result = await self.send_action("v_set_guns_mode" if scm else "v_set_flight_mode", None)
-        if result["status"] == "OK" and before.endswith(("_MINING", "_SALVAGE", "_SCANNING")):
-            self.stepping = asyncio.create_task(self.step_out(before, count))
-        return result
+        return await self.send_action("v_set_guns_mode" if scm else "v_set_flight_mode", None)
 
     async def to_mode(self, want: str) -> str:
         """Goes to one of MODES from any other, and answers "OK" or why not. The game has no action for missile mode and may
@@ -252,11 +258,9 @@ class Hub:
             return ready()
 
         async def send(name: str) -> str:
-            for _ in range(3):
-                result = await self.send_action(name, None)
-                if result["status"] != "RATE_LIMITED":
-                    break
-                await asyncio.sleep(0.4)
+            await asyncio.sleep(max(0, self.stepped + STEP - time.monotonic()))
+            result = await self.send_action(name, None)
+            self.stepped = time.monotonic()
             return result["status"]
 
         if not ship() or not self.operator_mode():
@@ -285,11 +289,6 @@ class Hub:
             if not await until(lambda: self.operator_mode() != before, 1) or self.operator_mode() == start:
                 break
         return "OK" if there() else "this ship does not have it"
-
-    async def step_out(self, before: str, count: int) -> None:
-        await asyncio.sleep(1)
-        if self.operator_mode() == before and self.pressed == count:  # that did nothing either: step on, as the mode button does
-            await self.send_action("v_operator_mode_cycle_forward", None)
 
     def operator_mode(self) -> str:
         return str(((self.state["actor"] or {}).get("state") or {}).get("operator_mode", ""))
@@ -330,6 +329,10 @@ async def refresh_actions(hub: Hub) -> None:
         hub.set_actions([], f"{err.code().name}: {err.details() or ''}")
 
 
+STEP = 0.4  # seconds between the steps of one spoken mode command: the game refused two 0.19 s apart and took one at 0.26
+STALLED = 15  # seconds without a frame (there should be 19 a second) before the game counts as hung
+
+
 async def game_loop(hub: Hub, address: str, profile: str) -> None:
     """Keep a telemetry stream open to the game, reconnecting forever."""
     while True:
@@ -343,7 +346,7 @@ async def game_loop(hub: Hub, address: str, profile: str) -> None:
                     pb.TelemetryStreamRequest(), metadata=hub.metadata
                 )
                 first = True
-                async for frame in stream:
+                while (frame := await asyncio.wait_for(stream.read(), STALLED)) is not grpc.aio.EOF:
                     if first:
                         first = False
                         hub.contract = None
@@ -364,9 +367,12 @@ async def game_loop(hub: Hub, address: str, profile: str) -> None:
                     "or set SC_TELEMETRY_PASSPHRASE."
                 )
             hub.set_link("disconnected", detail)
+        except asyncio.TimeoutError:
+            hub.set_link("disconnected", "The game stopped sending.")
         except Exception as err:  # keep the bridge alive whatever happens
             hub.set_link("error", repr(err))
         hub.stub = None
+        hub.clear()
         await asyncio.sleep(2)
 
 
