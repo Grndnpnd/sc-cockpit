@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.4";
+static const char *VERSION = "0.5.5";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -96,6 +96,7 @@ static void perf() {  // averages since the last time it was asked
 }
 
 static void onPress(const char *action, uint32_t holdMs) {
+  if (!strncmp(action, "@tab", 4)) { out.printf(">{\"t\":\"tab\",\"n\":%d}\n", atoi(action + 4)); return; }  // you picked this page
   if (action[0] == '@' && strcmp(action, "@role")) { uiSetting(action); return; }  // a button on the settings screen
   soundPlay("tap");
   out.printf(">{\"t\":\"press\",\"id\":%u,\"a\":\"%s\",\"h\":%u}\n", (unsigned)++s_pressId, action, (unsigned)holdMs);
@@ -177,7 +178,7 @@ static void handle(char *line, bool wifi) {
   else if (!strcmp(t, "a0")) uiActionsBegin();
   else if (!strcmp(t, "a")) uiActionsAdd(m["c"] | "Other", m["i"] | "", m["l"]);
   else if (!strcmp(t, "a1")) uiActionsEnd();
-  else if (!strcmp(t, "q")) uiButtons(m["p"] | "f", m["l"]);
+  else if (!strcmp(t, "q")) uiButtons(m["p"] | "f", m["l"], m["m"] | 4);
   else if (!strcmp(t, "r")) {
     bool ok = m["ok"] | false;
     if (!ok) soundPlay("error");

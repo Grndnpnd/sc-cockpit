@@ -4,7 +4,7 @@ Everything here is worked out from what the game sends: the seat you are in, the
 whether you are shooting or being hit. The panel only draws the list it is given.
 
 - A change of seat, or going into missile or scan mode, always brings up the matching tab.
-- Mining and salvage have no tab: their buttons are on the Ship page, which comes up once you have been in the mode for
+- Mining, salvage and refuelling have no tab: their buttons are on the Ship page, which comes up once you have been in the mode for
   a moment, and goes away again if it came by itself. Tapping a mode button there never takes you anywhere. In those
   ships scan mode works the same way.
 - The game's HIT and MISL lights bring up Combat: every new missile, and the first hit of a fight, even if you picked
@@ -16,19 +16,24 @@ whether you are shooting or being hit. The panel only draws the list it is given
   Going to NAV during a fight brings up Flight, where the slider is.
 - Tabs that come and go are on the left, so the others never move.
 - The All tab is never left by itself.
+- In the pilot seat you start on Flight, or on Ship if that is the page you stayed on in this ship before. Who the tabs
+  are for (the corner button) is remembered for each ship too; what you pick outside a ship counts for all others.
 """
 
 from __future__ import annotations
 
 import time
 
+from memory import Memory
+
 FLIGHT, SHIP, PILOT, ALL, COMBAT, JOB = range(6)  # page numbers in panel/src/ui.cpp
 ROLES = ("auto", "pilot", "gunner", "crew", "everything")
-JOBS = ("mining", "salvage", "scanning")
+JOBS = ("mining", "salvage", "refuel", "scanning")
 SETTLE = 10.0  # getting in or out of a seat takes a few seconds in which the game sends no ship
 QUIET = 45.0  # a fight is over after this long without one: lulls in a recorded fight were 20 to 35 s
 BORDER = 1.0  # guns blink up to 0.6 s before the game says you crossed an armistice border, so wait before calling it a shot
 TAP = 2.0  # a mode change this soon after a mode button on the panel came from that button
+STAYED = 30.0  # a page you picked and stayed on this long is the one this ship starts with next time
 DWELL, CYCLE = 0.8, 1.5  # stay in a mode this long before the page follows; longer while stepping with the panel's button
 
 # What the All tab leaves out where it cannot work.
@@ -42,8 +47,11 @@ def word(value, prefix: str) -> str:
 
 
 class Tabs:
-    def __init__(self):
-        self.role = "auto"
+    def __init__(self, memory: Memory | None = None):
+        self.memory, self.ship = memory or Memory(None), ""
+        self.role = self.others = "auto"  # now, and for ships without a choice of their own
+        self.page, self.page_at = None, 0.0  # the page you picked, and when
+        self.clock: float | None = None
         self.place = "menu"  # menu, foot, pilot, gunner, crew
         self.left_at = 0.0
         self.mode = ""
@@ -62,9 +70,32 @@ class Tabs:
 
     def cycle_role(self) -> str:
         self.role = ROLES[(ROLES.index(self.role) + 1) % len(ROLES)]
+        if self.ship:
+            self.memory.put(self.ship, "tabs_for", self.role)
+        else:
+            self.others = self.role
         return self.role
 
+    def picked(self, page: int, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        self.stayed(now)
+        self.page, self.page_at = page, now
+
+    def stayed(self, now: float) -> None:
+        """Called when the page changes or the ship is left: was that the page you fly this ship with?"""
+        if self.ship and self.place == "pilot" and self.page in (FLIGHT, SHIP) and now - self.page_at >= STAYED:
+            self.memory.put(self.ship, "page", self.page)
+        self.page = None
+
+    def board(self, ship: str, now: float) -> None:
+        """You are in another ship, or in none."""
+        self.stayed(now)
+        self.ship = ship
+        role = self.memory.get(ship, "tabs_for") if ship else None
+        self.role = role if role in ROLES else self.others
+
     def jump(self, page: int, firm: bool) -> None:
+        self.stayed(time.monotonic() if self.clock is None else self.clock)
         self.go = [self.go[0] + 1, page, int(firm)]
 
     # -- what the game says ------------------------------------------------------------------------------
@@ -109,9 +140,11 @@ class Tabs:
     # -- what to show ------------------------------------------------------------------------------------
     def update(self, st: dict, now: float | None = None, jobs: list[str] = ()) -> dict:
         """`jobs` is what the ship is made for: if anything, its mode buttons are on the Ship page."""
-        now = time.monotonic() if now is None else now
+        now = self.clock = time.monotonic() if now is None else now
         actor = (st.get("actor") or {}).get("state") or {}
         ship = (st.get("vehicle") or {}).get("state") or {}
+        if (ship.get("class_name") or "").lower() != self.ship:
+            self.board((ship.get("class_name") or "").lower(), now)
         mode = word(actor.get("operator_mode"), "ACTOR_OPERATOR_MODE_") if ship else ""
         old_place, old_mode = self.place, self.mode
         self.place = self.find_place(st, now)
@@ -160,13 +193,13 @@ class Tabs:
             tabs.remove(JOB if now - self.fought < QUIET else COMBAT)
         tabs.append(ALL)
 
-        home = {"foot": PILOT, "menu": FLIGHT, "pilot": SHIP if on_ship else FLIGHT, "gunner": SHIP if on_ship else COMBAT, "crew": SHIP}
+        home = {"foot": PILOT, "menu": FLIGHT, "pilot": SHIP if on_ship or self.memory.get(self.ship, "page") == SHIP else FLIGHT, "gunner": SHIP if on_ship else COMBAT, "crew": SHIP}
         jumps = self.go[0]
         if self.place != old_place:
             self.jump_away()
             if home[self.place] in tabs and "menu" not in (old_place, self.place) or self.place == "pilot":
                 self.jump(home[self.place] if home[self.place] in tabs else tabs[0], True)
-                self.brought = self.place == "pilot" and on_ship
+                self.brought = self.place == "pilot" and on_ship and self.memory.get(self.ship, "page") != SHIP
         elif leaving and place == "pilot":
             self.jump_away()
             self.jump(FLIGHT, True)
@@ -200,7 +233,8 @@ class Tabs:
                 back = COMBAT if now - self.fought < QUIET and not self.nav else FLIGHT
                 self.then = (now + DWELL, back, False) if self.brought and mode != "missile" else None
 
-        names = {FLIGHT: ("FLIGHT", "speedometer"), SHIP: ("SHIP", "engine"), PILOT: ("PILOT", "account"),
+        drives = ship.get("type") in ("VEHICLE_TYPE_GROUND", "VEHICLE_TYPE_GRAVLEV")
+        names = {FLIGHT: ("DRIVE" if drives else "FLIGHT", "speedometer"), SHIP: ("VEHICLE" if drives else "SHIP", "engine"), PILOT: ("PILOT", "account"),
                  ALL: ("ALL", "tune"), COMBAT: ("TURRET" if place == "gunner" else "COMBAT", "crosshairs"),
                  JOB: ("SCAN", "magnify")}
         return {"tabs": [[t, *names[t]] for t in tabs], "go": list(self.go), "place": place, "job": job,
@@ -215,5 +249,5 @@ class Tabs:
             return category in PEOPLE
         if category in ("spaceship_mining", "spaceship_salvage"):
             job = category.removeprefix("spaceship_")
-            return job == view["job"] or place == "pilot" and job in jobs
+            return job == view["job"] or job in jobs  # also in a laser seat before you switch to mining
         return category not in (GUNNER_HIDES if place in ("gunner", "crew") else {"player_emotes"})

@@ -23,6 +23,7 @@ LV_FONT_DECLARE(ic20) LV_FONT_DECLARE(ic34)
 #define IC_SPEED "\U000F04C5"
 #define IC_ENGINE "\U000F01FA"
 #define IC_PERSON "\U000F0004"
+#define IC_SHIELD "\U000F0498"
 #define IC_GUN "\U000F0703"
 #define IC_DOOR "\U000F081C"
 #define IC_GEAR "\U000F05D4"
@@ -72,7 +73,7 @@ struct Lamp {
 };
 
 // ---------- buttons ----------
-enum { FLAG_HOLD = 1, FLAG_DANGER = 2, FLAG_QUIET = 4 };  // quiet: a second tap, but no red edge until the first
+enum { FLAG_HOLD = 1, FLAG_DANGER = 2, FLAG_QUIET = 4, FLAG_PUSH = 8 };  // quiet: a second tap, but no red edge until the first; push: it switches nothing, so no on/off knob
 enum ButtonLook { LOOK_ICON, LOOK_SWITCH, LOOK_TEXT };
 struct Button {
   lv_obj_t *o = nullptr, *text = nullptr, *icon = nullptr, *track = nullptr, *knob = nullptr;

@@ -89,7 +89,7 @@
       ]
     },
     "mining": {
-      "ships": ["misc_prospector", "argo_mole", "drak_golem", "grin_roc", "grin_roc_ds", "argo_atls_geo", "argo_atls_geo_ikti_ntls", "gama_hyun", "rsi_arrastra", "rsi_orion"],
+      "ships": ["misc_prospector", "argo_mole", "drak_golem", "grin_roc", "grin_roc_ds", "argo_atls_geo", "gama_hyun", "rsi_arrastra", "rsi_orion"],
       "mode": {"action": "v_set_mining_mode", "label": "Mining", "icon": "pickaxe", "lamp": "mining"},
       "buttons": [
         {"action": "v_toggle_mining_laser_type", "label": "Switch laser", "icon": "laser-pointer"},
@@ -127,9 +127,74 @@
         {"action": "v_salvage_cycle_modifiers_focused", "label": "Modifier", "icon": "chip"}
       ]
     },
-    "no_vtol": {"action": "v_ifcs_gravity_compensation_toggle", "label": "Gravity comp", "icon": "earth", "lamp": "gravcomp"},
+    "refuel": {
+      "ships": ["misc_starfarer", "misc_starfarer_gemini", "misc_starlite", "aegs_vulcan"],
+      "mode": {"action": "v_set_refuel_mode", "label": "Refuel", "icon": "water", "lamp": "refuelling"},
+      "buttons": [
+        {"action": "v_toggle_docking_request", "label": "Docking", "icon": "link-variant"},
+        {"action": "v_target_hail", "label": "Hail target", "icon": "phone"},
+        {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
+        {"action": "v_toggle_all_portlocks", "label": "Port locks", "icon": "lock-open-variant"},
+        {"action": "v_lights", "label": "Lights", "icon": "car-light-high", "lamp": "lights"},
+        {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
+        {"action": "v_toggle_all_doors", "label": "Doors", "icon": "door-open", "lamp": "doors"}
+      ]
+    },
+    "cargo": {
+      "ships": ["misc_hull_a", "misc_hull_b", "misc_hull_c", "misc_hull_d", "misc_hull_e"],
+      "buttons": [
+        {"action": "v_atc_request", "label": "Call ATC", "icon": "radio-tower"},
+        {"action": "v_atc_loading_area_request", "label": "Loading area", "icon": "select-group"},
+        {"action": "v_toggle_docking_request", "label": "Docking", "icon": "link-variant"},
+        {"action": "v_transform_cycle", "label": "Spindles", "icon": "arrow-expand-horizontal", "lamp": "wings"},
+        {"action": "v_toggle_landing_system", "label": "Gear", "icon": "airplane-landing", "lamp": "gear"},
+        {"action": "v_vtol_toggle", "label": "VTOL", "icon": "arrow-expand-vertical", "lamp": "vtol"},
+        {"action": "v_flightready", "label": "Flight ready", "icon": "airplane-takeoff"},
+        {"action": "v_starmap", "label": "Starmap", "icon": "map"},
+        {"action": "mobiglas", "label": "mobiGlas", "icon": "cellphone"},
+        {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
+        {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
+        {"action": "v_toggle_all_doors", "label": "Doors", "icon": "door-open", "lamp": "doors"}
+      ]
+    },
+    "driving": {
+      "mode": {"action": "v_set_flight_mode", "label": "Drive", "icon": "speedometer", "lamp": "flying"},
+      "buttons": [
+        {"action": "v_starmap", "label": "Starmap", "icon": "map"},
+        {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
+        {"action": "v_flightready", "label": "Start up", "icon": "engine"},
+        {"action": "v_target_hail", "label": "Hail target", "icon": "phone"},
+        {"action": "mobiglas", "label": "mobiGlas", "icon": "cellphone"},
+        {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
+        {"action": "v_toggle_all_doors", "label": "Doors", "icon": "door-open", "lamp": "doors"},
+        {"action": "v_emergency_exit", "label": "Bail out", "icon": "exit-run"}
+      ],
+      "fourth": {"action": "v_lights", "label": "Lights", "icon": "car-light-high", "lamp": "lights"},
+      "last": {"action": "v_emergency_exit", "label": "Bail out", "icon": "exit-run"}
+    },
     "master": {"action": "v_master_mode_cycle", "label": "SCM / NAV", "icon": "swap-horizontal", "lamp": "nav"},
     "limiter": {"action": "v_ifcs_speed_limiter_toggle", "label": "Limiter", "icon": "gauge", "lamp": "limiter"}
+  },
+  "swap": {
+    "spindles": {"action": "v_transform_cycle", "label": "Spindles", "icon": "arrow-expand-horizontal", "lamp": "wings"},
+    "wings": {"action": "v_transform_cycle", "label": "Wings", "icon": "arrow-expand-horizontal", "lamp": "wings"},
+    "no_vtol": {"action": "v_ifcs_gravity_compensation_toggle", "label": "Gravity comp", "icon": "earth", "lamp": "gravcomp"},
+    "no_vtol_on_ship_page": {"action": "v_flightready", "label": "Flight ready", "icon": "airplane-takeoff"},
+    "ground": {
+      "v_toggle_landing_system": {"action": "v_set_flight_mode", "label": "Drive", "icon": "speedometer", "lamp": "flying"},
+      "v_vtol_toggle": {"action": "v_set_scan_mode", "label": "Scan mode", "icon": "select-group", "lamp": "scanning"},
+      "v_atc_request": {"action": "v_starmap", "label": "Starmap", "icon": "map"},
+      "v_flightready": {"action": "v_flightready", "label": "Start up", "icon": "engine"},
+      "v_ifcs_toggle_esp": {"action": "mobiglas", "label": "mobiGlas", "icon": "cellphone"},
+      "v_ifcs_speed_limiter_toggle": {"action": "v_set_guns_mode", "label": "Guns", "icon": "pistol", "lamp": "guns"},
+      "combat:v_ifcs_speed_limiter_toggle": {"action": "v_set_scan_mode", "label": "Scan mode", "icon": "select-group", "lamp": "scanning"},
+      "v_ifcs_toggle_gforce_safety": {"action": "v_emergency_exit", "label": "Bail out", "icon": "exit-run"},
+      "v_ifcs_gravity_compensation_toggle": {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"}
+    },
+    "suit": {
+      "v_toggle_all_doors": {"action": "tractor_beam_vehicle_increase_distance", "label": "Beam out", "icon": "arrow-expand-horizontal"},
+      "v_toggle_all_doorlocks": {"action": "tractor_beam_vehicle_decrease_distance", "label": "Beam in", "icon": "arrow-collapse-horizontal"}
+    }
   },
   "voice": [
     {"say": ["landing gear down", "gear down"], "action": "v_deploy_landing_system"},

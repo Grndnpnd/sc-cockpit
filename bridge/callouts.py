@@ -93,7 +93,7 @@ class Callouts:
     def update(self, d: dict, now: float | None = None) -> list[str]:
         now = time.monotonic() if now is None else now
         out: list[str] = []
-        ship = d.get("sh") if d.get("v") else None
+        ship = (d.get("sh"), d.get("mk")) if d.get("v") else None  # long names run on over the maker's line
         if ship != self.ship:
             if ship and self.foot:
                 out.append("welcome")

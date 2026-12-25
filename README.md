@@ -40,11 +40,15 @@ tabs and the mining and salvage buttons were added.
 - **Turret:** takes Combat's place in a gunner's seat, with that turret's guns and the buttons to enter remote turrets.
 - **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
-  In a mining or salvage ship the buttons on the right follow the mode: flying, mining, salvage or scanning, with the
-  buttons to change mode always in the same place above them. While you work, the corners show your height above
+  In a mining, salvage or refuelling ship the buttons on the right follow the mode, with the
+  buttons to change mode always in the same place above them. A Hull A to E gets the buttons for landing with cargo. While you work, the corners show your height above
   ground, speed and hydrogen, with the speed limit below.
 - **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
   aUEC earned this session.
+- **Rovers, hover bikes and the ATLS** get Drive and Vehicle tabs with their own buttons, and hull and shields where a ship has
+  its quantum drive.
+- **It fits your ship:** no VTOL button on a ship without VTOL, the maker's colour, and per ship it remembers the jobs you did,
+  the page you like to fly with and who the tabs are for (in `bridge/ships.json` on your PC; delete it to start afresh).
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that make no sense
   where you are.
 - **Warnings:** a missile, a missile lock, shields gone or switched off in a fight, a hull about to give, or engines that

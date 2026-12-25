@@ -9,6 +9,8 @@ assets/ships/
 captures/
 bridge/panel_key.txt
 bridge/panel_address.txt
+bridge/ships.json
+bridge/ships.new
 # build leftovers
 .pio/
 *.log

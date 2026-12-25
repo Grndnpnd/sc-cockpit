@@ -9,7 +9,7 @@ void uiState(JsonObjectConst s);                               // "s": live valu
 void uiActionsBegin();                                         // "a0": forget the button list
 void uiActionsAdd(const char *category, const char *icon, JsonArrayConst list);  // "a": [[name, label, flags], ...]
 void uiActionsEnd();                                           // "a1": redraw the All page
-void uiButtons(const char *page, JsonArrayConst list);         // "q": [[name, label, flags, icon], ...]
+void uiButtons(const char *page, JsonArrayConst list, int modes);  // "q": [[name, label, flags, icon], ...]; the first few are modes
 void uiResult(bool ok, const char *text);                      // "r": answer to a press
 void uiOffline(const char *why);                               // no data from the bridge
 // The ship picture: three SHIP_SIZE x SHIP_SIZE brightness layers (hull, engine glow, headlights).

@@ -238,6 +238,10 @@ void Button::assign(const char *action, const char *lbl, int f, const char *ic) 
   if (icon) lv_label_set_text(icon, ic);
   lv_obj_set_style_border_color(o, C((f & (FLAG_DANGER | FLAG_QUIET)) == FLAG_DANGER ? 0x8A2A2A : 0x233540), 0);
   hide(o, name.empty());
+  if (track) {
+    hide(track, f & FLAG_PUSH);
+    lv_obj_set_y(text, lv_obj_get_style_height(o, LV_PART_MAIN) / 2 - (f & FLAG_PUSH ? 10 : 22));
+  }
   state = -1;
 }
 

@@ -11,7 +11,7 @@ flashing.
 
 | Folder | What is in it |
 |---|---|
-| `bridge/` | `bridge.py` talks to the game and serves the browser page. `serial_panel.py` drives the panel, `panel_link.py` is the cable and Wi-Fi, `callouts.py` decides the sounds. `buttons.json` holds the buttons and voice commands |
+| `bridge/` | `bridge.py` talks to the game and serves the browser page. `serial_panel.py` drives the panel, `panel_link.py` is the cable and Wi-Fi, `callouts.py` decides the sounds, `memory.py` remembers things per ship. `buttons.json` holds the buttons and voice commands |
 | `dashboard/` | The browser page |
 | `panel/` | The panel's firmware: Arduino, LVGL 9.5, PlatformIO |
 | `firmware/` | The firmware and the speech models, ready to flash |
