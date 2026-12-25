@@ -21,10 +21,15 @@ F_RIM = 2.4                        # tub rim / bezel back; the glass front is at
 F_FACE = F_RIM + 6.0
 LIP = 1.6
 KEY_H, FENCE_H, MARK_D = 2.4, 3.0, 0.6
-TUB = (118.0, 77.5); TUB_CORNER, WALL = 4.0, 2.4
-FLOOR_IN, FLOOR_T = -17.5, 2.6
+TUB = (118.0, 77.5); TUB_CORNER, WALL = 4.0, 1.7        # four lines of plastic, nothing left over to fill
+FLOOR_IN, FLOOR_T = -18.5, 1.6
 F_BACK = FLOOR_IN - FLOOR_T
-BAY_U, BAY_X = (-24.0, 36.0), -113.6     # the left edge steps in here so plugs and the switch are reachable
+BAY_U, BAY_X = (-20.6, 15.6), -113.6     # the left edge steps in here so the USB plugs go all the way in
+SWITCH = (-105.1, 24.94, -12.35)         # the power switch's lever: it points out of the back and slides along U (ON is up)
+# The dish it sits in, on the back: x0, x1, u0, u1, corner. Its sides slope 45 degrees or steeper, so it prints without support.
+DISH_OUT, DISH_IN = (-114.4, -92.0, 13.9, 38.2, 6.5), (-111.6, -98.8, 16.7, 32.2, 3.0)
+DISH_F, DISH_LIP = -11.8, 1.2            # where the slope ends (the lever stands 0.5 out of it), and the straight edge after it
+PORT_PC, PORT_2 = 7.97, -12.97           # the two USB-C ports, along U
 BEZEL_SCREW = (112.0, 72.3)
 BOARD_HOLES = [(s * 108.35 + DX, -(t * 62.25 + DY)) for s in (-1, 1) for t in (-1, 1)]
 PCB_BACK = -7.2
@@ -192,30 +197,65 @@ def build_bezel():
     return [b, K, M]
 
 # ---------------- tub (P axes) ----------------
+# Printed with its back on the bed. Everything that goes through the back goes straight through, and every opening in a side wall
+# ends in a 45 degree peak, so there is no flat ceiling anywhere and nothing to support.
+def stencil(s, x, u, cap=8.4, wide=6.0, w=1.5, gap=1.9, tie=1.4):
+    """Stencil letters to cut through the back, read from behind: the first letter starts at x and the word runs toward -X.
+    No stroke closes a loop: tie is the strip that holds the middle of a B, O, P or R. Returns (shapes, x at the end of the word)."""
+    b, k = cap - w, .9; m = b / 2; out = []
+    for c in s:
+        a = (wide + {"N": .8, "O": 1.0}.get(c, 0)) - w; i = w + tie; h = a / 2 - (tie + w) / 2
+        stem, bowl = [(0, 0), (0, b)], [(i, b), (a - k, b), (a, b - k), (a, m + k), (a - k, m), (i, m)]
+        L = {"B": [stem, bowl, [(i, m), (a - k, m), (a, m - k), (a, k), (a - k, 0), (i, 0)]], "R": [stem, bowl, [(a - k, m), (a, m - k), (a, 0)]], "P": [stem, bowl],
+             "O": [[(h, b), (.6, b), (0, b - .6), (0, .6), (.6, 0), (h, 0)], [(a - h, b), (a - .6, b), (a, b - .6), (a, .6), (a - .6, 0), (a - h, 0)]],
+             "C": [[(a, b), (k, b), (0, b - k), (0, k), (k, 0), (a, 0)]], "E": [[(a, b), (0, b), (0, 0), (a, 0)], [(0, m), (a - .5, m)]],
+             "F": [[(0, 0), (0, b), (a, b)], [(0, m), (a - .5, m)]], "N": [stem, [(a, 0), (a, b)], [(.3, b - .5), (a - .3, .5)]],
+             "S": [[(a, b), (k, b), (0, b - k), (0, m + k), (k, m), (a - k, m), (a, m - k), (a, k), (a - k, 0), (0, 0)]],
+             "T": [[(0, b), (a, b)], [(a / 2, b), (a / 2, 0)]], "U": [[(0, b), (0, k), (k, 0), (a - k, 0), (a, k), (a, b)]],
+             "2": [[(0, b), (a - k, b), (a, b - k), (a, m + k), (a - k, m), (k, m), (0, m - k), (0, 0), (a, 0)]]}[c]
+        t = [prism([(x - w / 2 - q, u + v - b / 2) for q, v in stroke(l, w)][::-1], F_BACK - 1, FLOOR_IN + 1) for l in L]
+        add(t[0], *t[1:]); out.append(t[0]); x -= a + w + gap
+    return out, x + gap
+THRU_U = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))      # prism (X, F) drawn flat, extruded along -U (a turn, never a mirror: that flips the cut inside out)
+def peak(c, h, f0, f1): return [(c - h, f0), (c + h, f0), (c + h, f1), (c, f1 + h), (c - h, f1)]      # a window with a 45 degree roof
 def build_tub():
     X, U = TUB; c = TUB_CORNER; d = X + BAY_X
     o = [(-X + c, -U), (X - c, -U), (X, -U + c), (X, U - c), (X - c, U), (-X + c, U), (-X, U - c),
          (-X, BAY_U[1] + d), (BAY_X, BAY_U[1]), (BAY_X, BAY_U[0]), (-X, BAY_U[0] - d), (-X, -U + c)]
-    t = loft([(inset(o, 1.6), F_BACK), (o, F_BACK + 1.6), (o, F_RIM)])
+    t = loft([(inset(o, 1.2), F_BACK), (o, F_BACK + 1.2), (o, F_RIM)])
     cut(t, prism(inset(o, WALL), FLOOR_IN, F_RIM + 1))
-    add(t, *[cyl(x, u, 3.9, FLOOR_IN - 1, F_RIM) for x, u in four(BEZEL_SCREW)])
-    add(t, *[cyl(x, u, 3.6, FLOOR_IN - 1, PCB_BACK) for x, u in BOARD_HOLES])
-    cuts = [cyl(x, u, PILOT / 2, F_RIM - 9, F_RIM + 1) for x, u in four(BEZEL_SCREW)]
+    for x, u in four(BEZEL_SCREW):                                   # posts for the bezel, tied to the side wall
+        x1 = math.copysign(X - 1.2, x); add(t, cyl(x, u, 3.9, FLOOR_IN - .3, F_RIM), box(min(x, x1), max(x, x1), u - 2, u + 2, FLOOR_IN - .3, F_RIM))
+    add(t, *[cyl(x, u, 3.6, FLOOR_IN - 1, PCB_BACK) for x, u in BOARD_HOLES], *[cyl(x, u, 6.0, FLOOR_IN - 1, F_BACK + 2.6) for x, u in MOUNT_SCREWS])
+    def dish(f, g=0):
+        k = max(0, (DISH_F - f) / (DISH_F - F_BACK)); x0, x1, u0, u1, c = (a + (b - a) * k for a, b in zip(DISH_IN, DISH_OUT))
+        return rect((x1 - x0) / 2 + g, (u1 - u0) / 2 + g, (x0 + x1) / 2, (u0 + u1) / 2, c=c), f
+    end = DISH_F + DISH_LIP
+    add(t, boolean(loft([dish(FLOOR_IN - .5, 2.2), dish(DISH_F, 2.2), dish(end, 2.2)]), [prism(inset(o, .8), F_BACK, F_RIM)], "INTERSECT"))     # its wall, kept inside the shell's
+    cuts = [loft([dish(F_BACK - 1), dish(DISH_F), dish(end + 1)])]
+    cuts += [cyl(x, u, PILOT / 2, F_RIM - 9, F_RIM + 1) for x, u in four(BEZEL_SCREW)]
     cuts += [cyl(x, u, PILOT / 2, PCB_BACK - 10, PCB_BACK + 1) for x, u in BOARD_HOLES]
-    cuts += [cyl(x, u, FREE / 2, F_BACK - 1, FLOOR_IN + 1) for x, u in MOUNT_SCREWS]
-    xa, xb = -X - 1, -110.6
-    for u in (7.97, -12.97): cuts.append(box(xa, xb, u - 6.9, u + 6.9, -12.8, -4.8))      # two USB-C plugs
-    cuts.append(box(xa, xb, 17.0, 33.0, -15.5, -4.5))                                       # power switch
-    cuts.append(box(xa, xb, -4.0, -1.0, -9.2, -6.6))                                        # charge / power lights
-    for u in (-36.0, -50.4): cuts.append(cyl(108.55, u, 1.7, F_BACK - 1, FLOOR_IN + 1))     # BOOT, RESET
-    cuts.append(box(WIRE_X - 8, WIRE_X + 8, -U - 1, -U + WALL + .5, -15.0, -5.0))           # battery lead
-    slot = lambda x, u0, u1: prism(rect(1.6, (u1 - u0) / 2, x, (u0 + u1) / 2, c=0.8), F_BACK - 1, FLOOR_IN + 1)
-    cuts += [slot(i * 8.0, 40, 64) for i in range(-12, 13)]
-    cuts += [slot(i * 8.0, -44, -18) for i in range(-4, 5)] + [slot(s * i, -58, -34) for s in (-1, 1) for i in (65.5, 73.5)]
-    cuts += [box(i * 8 - 1.6, i * 8 + 1.6, U - WALL - .5, U + 1, -14, -3) for i in range(-12, 13)]
-    cuts += [box(i * 8 - 1.6, i * 8 + 1.6, -U - 1, -U + WALL + .5, -14, -3) for i in range(-7, 13)]
-    for s, x, u in (("BOOT", 94, -36.0), ("RESET", 91.2, -50.4), ("PC", -104.8, 7.97), ("USB 2", -97.3, -12.97), ("ON/OFF", -92.8, 24.9)):
-        cuts += label(s, x, u, F_BACK - 1, F_BACK + 0.65, 4.5, 7.0, 1.3, 1.3, 1.15, back=True)
+    cuts += [cyl(x, u, FREE / 2, F_BACK - 1, FLOOR_IN + 2) for x, u in MOUNT_SCREWS]
+    # side: two USB plugs, and the charge / power lights between them
+    side = lambda u, h, f0, f1: prism(peak(u, h, f0, f1), -X - 1, -109.5, AXIS_X)
+    # room for a plug: 13.8 x 8 mm like the first shell, whose cables fit; its roof slopes in to a 3 mm bridge
+    plug = lambda u, h=6.9, f=-5.0: prism([(u - h, -12.8), (u + h, -12.8), (u + h, f), (u + 1.5, f + h - 1.5), (u - 1.5, f + h - 1.5), (u - h, f)], -X - 1, -109.5, AXIS_X)
+    cuts += [plug(PORT_PC), plug(PORT_2), side(-2.5, 1.6, -9.2, -7.0)]
+    # top and bottom edge: air, and the battery's lead
+    edge = lambda x, h, f0, f1, u: prism(peak(x, h, f0, f1), -u - 3, -u + 3, THRU_U)
+    cuts += [edge(i * 13.0, 2.6, -14, -7, U) for i in range(-7, 8)] + [edge(i * 13.0, 2.6, -14, -7, -U) for i in range(-4, 8)]
+    cuts.append(prism([(WIRE_X - 8, -15), (WIRE_X + 8, -15), (WIRE_X + 8, -8), (WIRE_X + 2, -2), (WIRE_X - 2, -2), (WIRE_X - 8, -8)], U - 3, U + 3, THRU_U))
+    # back: slanted vents, mirrored about the middle like the stripes on the base
+    vent = lambda x, q, u0, u1, dx: prism([(q * (x - 2.3), u0), (q * (x + 2.3), u0), (q * (x + 2.3 + dx), u1), (q * (x - 2.3 + dx), u1)][::q], F_BACK - 1, FLOOR_IN + 1)
+    cuts += [vent(8 + 11 * i, q, 43, 68, 10) for q in (-1, 1) for i in range(8)] + [vent(8 + 11 * i, q, -50, -24, 7) for q in (-1, 1) for i in range(3)]
+    # back: BOOT and RESET pinholes, and every label. ON / OFF end beside the dish; PC and USB2 end at an arrow to their own port,
+    # so they do not read as part of the switch. The stand's slab covers everything inside x = +-SLAB_X.
+    for word, u in (("BOOT", -36.0), ("RESET", -50.4)): cuts += [cyl(108.55, u, 1.7, F_BACK - 1, FLOOR_IN + 1)] + stencil(word, 103.0, u)[0]
+    for word, u, end, cap in (("ON", 32.0, -88.8, 8.4), ("OFF", 20.6, -88.8, 8.4), ("PC", PORT_PC - .3, -97.8, 7.6), ("USB2", PORT_2, -97.8, 7.6)):
+        t0, x1 = stencil(word, 0, u, cap=cap); assert abs(end - x1) > SLAB_X + 2, word
+        for q in t0: q.data.transform(Matrix.Translation((end - x1, 0, 0)))
+        cuts += t0
+        if cap < 8: cuts.append(prism([(-107.8, u), (-102.8, u - 3.4), (-102.8, u + 3.4)], F_BACK - 1, FLOOR_IN + 1))
     for q in cuts: cut(t, q)
     t.name = "tub_body"; return t
 
@@ -297,6 +337,11 @@ if __name__ == "__main__":
     bx = box(-55, 55, -18.5, 41.5, TRAY_FLOOR + .1, TRAY_FLOOR + .1 + BATT[2]); tb = bvh(bx); bpy.data.objects.remove(bx)
     print("[fit] battery touches", [q for q in names if P[q].overlap(tb)])
     for a, b in (("stand_body", "bezel_body"), ("stand_body", "tub_body"), ("tray_body", "tub_body")): print("[fit]", a, b, len(P[a].overlap(P[b])))
+    for r in (7.0, 8.0, 9.0, 10.0):         # a fingertip poked straight into the dish onto the lever, at both ends of its travel
+        for du in (-1.5, 1.5):
+            f = SWITCH[2] + .3 - r; x = SWITCH[0] + (r - 7) * .5; ring = lambda a: (circle(x, SWITCH[1] + du, r * math.cos(a)), f + r * math.sin(a))
+            tip = loft([(circle(x, SWITCH[1] + du, r), -80)] + [ring(math.pi / 2 * i / 12) for i in range(12)])
+            tb = bvh(tip, P2W); print("[fit] finger", 2 * r, "mm wide at", du, "touches", [q for q in names if P[q].overlap(tb)]); bpy.data.objects.remove(tip)
     allz = [(P2W @ v.co).z for v in bez[1].data.vertices]
     print("[fit] height on the desk", round(max(allz), 1), "board clashes", bad)
     exp, stl, blend = HERE / "export", HERE / "stl", HERE / "blend"
