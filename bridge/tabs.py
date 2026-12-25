@@ -16,8 +16,9 @@ whether you are shooting or being hit. The panel only draws the list it is given
   Going to NAV during a fight brings up Flight, where the slider is.
 - Tabs that come and go are on the left, so the others never move.
 - The All tab is never left by itself.
-- In the pilot seat you start on Flight, or on Ship if that is the page you stayed on in this ship before. Who the tabs
-  are for (the corner button) is remembered for each ship too; what you pick outside a ship counts for all others.
+- In the pilot seat you start on Flight, or on Ship if that is the page you flew this ship with before. Who the tabs are
+  for (the corner button) is remembered for each kind of seat in each ship; what you pick outside a ship counts for all
+  others. Gunner or crew, picked in the pilot seat, only lasts until you leave it: those have no Flight page.
 """
 
 from __future__ import annotations
@@ -33,13 +34,23 @@ SETTLE = 10.0  # getting in or out of a seat takes a few seconds in which the ga
 QUIET = 45.0  # a fight is over after this long without one: lulls in a recorded fight were 20 to 35 s
 BORDER = 1.0  # guns blink up to 0.6 s before the game says you crossed an armistice border, so wait before calling it a shot
 TAP = 2.0  # a mode change this soon after a mode button on the panel came from that button
-STAYED = 30.0  # a page you picked and stayed on this long is the one this ship starts with next time
+STAYED = 180.0  # a page you picked and flew with this long is the one this ship starts with next time
 DWELL, CYCLE = 0.8, 1.5  # stay in a mode this long before the page follows; longer while stepping with the panel's button
 
 # What the All tab leaves out where it cannot work.
 PEOPLE = {"player", "player_choice", "player_emotes", "player_input_optical_tracking"}
 GUNNER_HIDES = {"player_emotes", "spaceship_movement", "spaceship_quantum", "spaceship_docking", "spaceship_mining",
                 "spaceship_salvage"}
+
+
+def kind(ship: dict) -> str:
+    """A space ship is "", anything that only drives or hovers "ground", and a power suit "suit"."""
+    name, type_ = (ship.get("class_name") or "").lower(), ship.get("type")
+    if name.startswith("argo_atls"):
+        return "ground" if "ikti" in name else "suit"  # that one carries guns instead of a tractor beam
+    if type_ == "VEHICLE_TYPE_GRAVLEV":  # some hover bikes also fly in space, and then have SCM and NAV
+        return "" if (ship.get("master_mode") or {}).get("mode") else "ground"
+    return "ground" if type_ == "VEHICLE_TYPE_GROUND" else ""
 
 
 def word(value, prefix: str) -> str:
@@ -71,7 +82,8 @@ class Tabs:
     def cycle_role(self) -> str:
         self.role = ROLES[(ROLES.index(self.role) + 1) % len(ROLES)]
         if self.ship:
-            self.memory.put(self.ship, "tabs_for", self.role)
+            keep = self.place != "pilot" or self.role not in ("gunner", "crew")
+            self.memory.put(self.ship, f"tabs_for_{self.place}", self.role if keep else None)
         else:
             self.others = self.role
         return self.role
@@ -87,11 +99,9 @@ class Tabs:
             self.memory.put(self.ship, "page", self.page)
         self.page = None
 
-    def board(self, ship: str, now: float) -> None:
-        """You are in another ship, or in none."""
-        self.stayed(now)
-        self.ship = ship
-        role = self.memory.get(ship, "tabs_for") if ship else None
+    def seated(self) -> None:
+        """You are in another ship or seat, or in none."""
+        role = self.memory.get(self.ship, f"tabs_for_{self.place}") if self.ship else None
         self.role = role if role in ROLES else self.others
 
     def jump(self, page: int, firm: bool) -> None:
@@ -143,11 +153,17 @@ class Tabs:
         now = self.clock = time.monotonic() if now is None else now
         actor = (st.get("actor") or {}).get("state") or {}
         ship = (st.get("vehicle") or {}).get("state") or {}
-        if (ship.get("class_name") or "").lower() != self.ship:
-            self.board((ship.get("class_name") or "").lower(), now)
+        name = (ship.get("class_name") or "").lower()
+        if other := name != self.ship:
+            self.stayed(now)
+            self.ship = name
+        if ((ship.get("flight") or {}).get("state") or {}).get("is_landed"):
+            self.page_at = now  # what you look at while parked or loading says nothing about how you fly
         mode = word(actor.get("operator_mode"), "ACTOR_OPERATOR_MODE_") if ship else ""
         old_place, old_mode = self.place, self.mode
         self.place = self.find_place(st, now)
+        if other or self.place != old_place:
+            self.seated()
         if mode != old_mode or self.place != old_place:
             self.mode, self.mode_at = mode, now
         zone = (actor.get("location") or {}).get("armistice_zone")
@@ -218,7 +234,7 @@ class Tabs:
             self.due, self.came = False, True
         elif self.came and now - self.busy_at > QUIET and place == "pilot" and mode != "missile":
             self.jump_away()
-            self.jump(SHIP if on_ship else FLIGHT, False)
+            self.jump(JOB if JOB in tabs else home["pilot"], False)
             self.brought = on_ship
         elif self.then and now >= self.then[0]:
             self.brought = self.then[1] == SHIP
@@ -230,10 +246,10 @@ class Tabs:
             elif on_ship:
                 self.then = (now + (CYCLE if now - self.cycled <= TAP else DWELL), SHIP, True)
             else:
-                back = COMBAT if now - self.fought < QUIET and not self.nav else FLIGHT
+                back = COMBAT if now - self.fought < QUIET and not self.nav else home["pilot"]
                 self.then = (now + DWELL, back, False) if self.brought and mode != "missile" else None
 
-        drives = ship.get("type") in ("VEHICLE_TYPE_GROUND", "VEHICLE_TYPE_GRAVLEV")
+        drives = bool(kind(ship))
         names = {FLIGHT: ("DRIVE" if drives else "FLIGHT", "speedometer"), SHIP: ("VEHICLE" if drives else "SHIP", "engine"), PILOT: ("PILOT", "account"),
                  ALL: ("ALL", "tune"), COMBAT: ("TURRET" if place == "gunner" else "COMBAT", "crosshairs"),
                  JOB: ("SCAN", "magnify")}

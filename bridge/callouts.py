@@ -14,6 +14,7 @@ MODES = {"GUNS": "guns_mode", "MISSILE": "missile_mode", "SCAN": "scan_mode", "M
 SETTLE = 4.0  # after you sit down or change ship everything changes at once: that is not news
 LINGER = 1.0  # the missile light goes out for a moment between two states: that is still the same lock or missile
 NEWS = 7.0  # how long a line about a border, or a system that went off, stays up
+SIDES = ("FRONT", "RIGHT", "REAR", "LEFT")  # as the panel gets them, clockwise
 FIGHT = 45.0  # this long after a hit, lock or missile you are still in a fight
 OWN_CUT = 3.0  # engines that stop this soon after you switched them off on the panel are no failure
 HIT = 8  # place of the game's HIT light in "an"
@@ -68,6 +69,8 @@ class Callouts:
         self.engines_out: float | None = None  # when they quit by themselves
         self.stopped: float | None = None  # when they went off, for whatever reason
         self.moving_at = self.fought_at = self.critical_at = -1e9
+        self.side = ""  # the shield side that is gone
+        self.still_bare = False  # switched off since a fight that is over
         self.had_shields, self.bare_at, self.bare = False, None, 0  # shields switched off in the air: 1 told, 2 told in a fight
         self.off: tuple = ()
         self.off_at = now
@@ -162,10 +165,20 @@ class Callouts:
                     out.append("shields_low")
             charging = d.get("ld") and now - self.fought_at > FIGHT  # parked and starting up: they fill from nothing
             self.shields_gone = bool(steady) and not charging and level <= (0.15 if self.shields_gone else 0.02)
+            # One side of four. All four empty is SHIELDS DOWN, and four that are equal are only charging.
+            sides = d.get("sf") or []
+            worst = min(sides, default=1)
+            if not steady or charging or self.shields_gone or len(sides) != 4 or max(sides) - worst < 0.1 or worst > (0.15 if self.side else 0.02):
+                self.side = ""
+            else:
+                name = SIDES[sides.index(worst)]
+                if not self.side and not self.shields.said:
+                    out.append("shields_low")
+                self.side = name
             # Switched off in the air: a line, and in a fight the same alarm as shields that were shot away.
             self.had_shields = bool(self.had_shields or d.get("so"))
             if d.get("so") or nav or d.get("ld") or not engines or not self.had_shields:
-                self.bare_at, self.bare = None, 0
+                self.bare_at, self.bare, self.still_bare = None, 0, False
             else:
                 self.bare_at = now if self.bare_at is None else self.bare_at
                 fight = now - self.fought_at < FIGHT
@@ -175,8 +188,8 @@ class Callouts:
                         out += ["alarm", "shields_down"]
                     else:
                         self.news = (now, ["SHIELDS OFF", "Tap Shields to switch them on", AMBER])
-                elif self.bare == 2 and not fight:
-                    self.bare = 1
+                elif self.bare == 2 and not fight:  # the fight is over: the next attack is a new alarm, and until then it stays up in amber
+                    self.bare, self.still_bare = 1, True
             boost = d.get("br") or 0
             if boost > 0.35:
                 self.boost_said = False
@@ -269,10 +282,14 @@ class Callouts:
             how = "The pilot has to restart them" if d.get("gn") else "Tap Engines once to restart" if d.get("pw") else "Tap Power, then Engines"
             self.banner = ["ENGINES OUT", how, RED + 4]
         elif now - self.lock_at < LINGER:
-            self.banner = ["LOCKED ON", "Someone is aiming missiles at you", RED]
+            self.banner = ["LOCK ON YOU", "Someone is aiming missiles at you", RED]
         elif now - self.critical_at < 10:
             self.banner = ["HULL CRITICAL", f"{100 * (d.get('hu') or 0):.0f}% left", RED]
         elif self.shields_gone or self.bare == 2:
             self.banner = ["SHIELDS OFF" if self.bare else "SHIELDS DOWN", f"Hull {100 * (d.get('hu') or 0):.0f}%", RED]
+        elif self.side:
+            self.banner = [f"{self.side} SHIELD DOWN", "Turn that side away from them", RED]
         elif now - self.news[0] < NEWS:
             self.banner = self.news[1]
+        elif self.still_bare:  # until they are on, or you land or leave in NAV
+            self.banner = ["SHIELDS OFF", "Tap Shields to switch them on", AMBER]

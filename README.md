@@ -41,24 +41,25 @@ tabs and the mining and salvage buttons were added.
 - **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
   In a mining, salvage or refuelling ship the buttons on the right follow the mode, with the
-  buttons to change mode always in the same place above them. A Hull A to E gets the buttons for landing with cargo. While you work, the corners show your height above
-  ground, speed and hydrogen, with the speed limit below.
+  buttons to change mode always in the same place above them. A Hull A to E gets the buttons for landing with cargo, and
+  a Hull A, B or C shows its spindles in or out. While you work, the corners show your height above
+  ground, speed and hydrogen, with the speed limit below; on a Hull they always do.
 - **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
   aUEC earned this session.
 - **Rovers, hover bikes and the ATLS** get Drive and Vehicle tabs with their own buttons, and hull and shields where a ship has
   its quantum drive.
 - **It fits your ship:** no VTOL button on a ship without VTOL, the maker's colour, and per ship it remembers the jobs you did,
-  the page you like to fly with and who the tabs are for (in `bridge/ships.json` on your PC; delete it to start afresh).
+  the page you like to fly with and who the tabs are for in each seat (in `bridge/ships.json` on your PC; delete it to start afresh).
 - **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that make no sense
   where you are.
-- **Warnings:** a missile, a missile lock, shields gone or switched off in a fight, a hull about to give, or engines that
+- **Warnings:** a missile, a missile lock, shields gone, on one side or all around, or switched off in a fight, a hull about to give, or engines that
   quit while you move take over the top bar on every page, in big letters, and are larger still on Combat. Crossing into or out of an armistice zone, or into another law's
   space, shows a line for a few seconds. The small warning lights stay dark while all is well.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
 - **A second tap** is always needed for eject, self-destruct, emergency exit and jettison (they have a red edge), and for
   switching off the power, engines, shields or weapons, wherever the button is. On Flight, Combat and Ship, switching
   them back on takes one.
-- **No game running:** the panel shows moving stars, says why, and dims.
+- **No game running, or one that hangs:** the panel shows moving stars, says why, and dims.
 
 <details>
 <summary><b>New to Star Citizen? What the words mean</b></summary>
@@ -68,14 +69,24 @@ tabs and the mining and salvage buttons were added.
 | SCM / NAV | The ship's two main modes. SCM is for fighting: slower, with shields and guns. NAV is for travel: fast, shields and guns off |
 | QT | Quantum travel, the long jumps between planets and stations. The QT bar is the fuel for it, H2 the fuel for normal flying |
 | Spooling, calibrating | The quantum drive warming up, then lining up with the destination you picked on the Starmap |
-| VTOL | Turns the engines down for taking off and landing, on ships that can |
+| VTOL | Points the engines at the ground for taking off and landing, on ships that can |
+| Gravity comp | The ship holds itself up near a planet instead of sinking |
+| Flight ready, Start up | Switches everything on in one tap: power, engines, shields |
 | ESP | Steadies your aim when the crosshair is near a target |
 | G-safe | Keeps the ship from turning so hard that you black out |
+| Weapons, Guns | Weapons is their power. Guns is the mode in which they fire: in NAV, or in missile, scan or work mode, they have power but do not |
+| In SCM, In NAV | The mode the ship is in now. Tap it to change to the other |
+| Radar ping | Sends out a pulse that shows what is around you. Others can notice it too |
+| Hail target | Calls the ship you have targeted |
+| Call ATC | Asks the station for a landing pad, or to open the hangar |
+| LOCK ON YOU | Somebody is aiming a missile at you. Get ready to drop decoys |
+| Armistice zone | A place where the game does not let anybody fire, such as around stations |
 | Limiter | Holds your top speed at the limit you set with LIMIT - and LIMIT + |
 | Lock gimbals | Guns point straight ahead instead of following the target |
 | Stagger | Guns fire one after another instead of together |
 | Decoys, noise | What you drop to throw off a missile |
-| Lights | PWR power, WPN weapons, THR thrusters, SHLD shields, COOL coolers, QDRV quantum drive, RADR radar, PROX something is close, HIT you are being hit, MISL a missile or a lock. Dark is good |
+| KLWE, S2 and such | In the gun list: who made the gun, and its size from 1 up |
+| Lights | PWR power, WPN weapons, THR thrusters, SHLD shields, COOL coolers (LIFE when life support is off), QDRV quantum drive, RADR radar, PROX something is close, HIT you are being hit, MISL a missile or a lock. Dark is good |
 
 </details>
 

@@ -168,8 +168,10 @@ struct Tank {  // fuel, with a moving surface
   bool fitted = true, odd = false;
   float phase = 0;
   Text value;
+  lv_obj_t *title = nullptr;
   void make(lv_obj_t *parent, int x, int y, int w, int h, const char *name);
   void set(float f);
+  void show(bool on);
   void tick();
 };
 
@@ -177,6 +179,7 @@ struct Ring {  // a round gauge with an icon in the middle
   lv_obj_t *o = nullptr;
   Glide level;
   Text icon, value;
+  uint32_t color = 0;  // 0: by level
   void make(lv_obj_t *parent, int cx, int y, int size, const char *iconText, const char *name);
   void set(float f, const char *text);
   void tick();

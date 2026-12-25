@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.5";
+static const char *VERSION = "0.5.6";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -97,6 +97,7 @@ static void perf() {  // averages since the last time it was asked
 
 static void onPress(const char *action, uint32_t holdMs) {
   if (!strncmp(action, "@tab", 4)) { out.printf(">{\"t\":\"tab\",\"n\":%d}\n", atoi(action + 4)); return; }  // you picked this page
+  if (!strncmp(action, "@stray", 6)) { out.printf(">{\"t\":\"stray\",\"a\":\"%s\"}\n", action + 6); return; }  // a touch it ignored
   if (action[0] == '@' && strcmp(action, "@role")) { uiSetting(action); return; }  // a button on the settings screen
   soundPlay("tap");
   out.printf(">{\"t\":\"press\",\"id\":%u,\"a\":\"%s\",\"h\":%u}\n", (unsigned)++s_pressId, action, (unsigned)holdMs);

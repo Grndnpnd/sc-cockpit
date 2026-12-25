@@ -46,6 +46,7 @@ static lv_obj_t *s_ring, *s_part[3], *s_badge[3], *s_stern;
 static uint32_t s_sternAt;  // the engines were tapped once: waiting for the second tap
 static Glide s_face[6];
 static int s_faces;
+static bool s_whole, s_uneven;  // all sides full: drawn as one ring without gaps; one side weaker than another
 static lv_obj_t *s_modeFrame;
 static bool s_tools;  // mining or salvage buttons are standing in for the right-hand switches
 static bool s_gunsOn, s_hit, s_enginesOn, s_lightsOn, s_aboard;
@@ -335,12 +336,14 @@ static void onShields(lv_event_t *e) {
   lv_obj_get_coords((lv_obj_t *)lv_event_get_current_target(e), &a);
   int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
   int r = lv_area_get_width(&a) / 2 - 4, n = max(1, s_faces);
+  if (s_whole || !s_faces) { arc(l, cx, cy, r, 14, 0, 360, !s_faces ? TRACK : s_hit ? RED : levelColor(1), LV_OPA_COVER); return; }
   float size = 360.0f / n, gap = n > 1 ? 5 : 0;
   // The bridge sends them front first, then clockwise.
   for (int i = 0; i < n; i++) {
     float f = i < s_faces ? s_face[i].now : 0, mid = 270 + i * size, half = (size - gap) / 2;
     arc(l, cx, cy, r, 14, mid - half, mid + half - 0.1f, s_hit ? 0x4A1010 : TRACK, LV_OPA_COVER);
-    uint32_t c = s_hit ? RED : levelColor(f);
+    // A hit turns the ring red, but once one side is weaker each keeps its own colour: that is what you turn away.
+    uint32_t c = s_hit && !s_uneven ? RED : levelColor(f);
     arc(l, cx, cy, r, 14, mid - half * f, mid + half * f - 0.1f, c, LV_OPA_COVER);
   }
 }
@@ -780,6 +783,8 @@ static void onGround(bool ground) {
   hide(s_quantum, ground);
   hide(s_vehicle, !ground);
   hide(s_badge[2], ground);  // no landing gear
+  s_h2.show(!ground);  // the game sends no fuel for them
+  s_qt.show(!ground);
   for (int i = 0; i < 3; i++) {
     hide(s_mode[i].o, ground);
     lv_obj_set_x(s_job[i].o, ground ? 458 : 516);
@@ -834,8 +839,16 @@ static void setFlight(JsonObjectConst s, bool ship) {
 static void setShip(JsonObjectConst s, bool ship) {
   char t[16];
   JsonArrayConst sf = s["sf"], an = s["an"], sx = s["sx"];  // sx: engines, lights, guns, doors, gear
-  s_faces = min<int>(sf.size(), 6);
-  for (int i = 0; i < s_faces; i++) s_face[i].target = sf[i] | 0.0f;
+  int faces = min<int>(sf.size(), 6);
+  for (int i = 0; i < faces; i++) {
+    s_face[i].target = sf[i] | 0.0f;
+    if (faces != s_faces) s_face[i].now = s_face[i].target;  // another ship: nothing to glide from
+  }
+  if (faces != s_faces) {
+    s_faces = faces;
+    lv_obj_invalidate(s_ring);
+    lv_obj_invalidate(s_ring2);
+  }
   bool hit = ((an[8] | 0) & 3) > 1;
   if (hit != s_hit) {
     s_hit = hit;
@@ -855,6 +868,7 @@ static void setShip(JsonObjectConst s, bool ship) {
   float hull = s["hu"] | 0.0f, shield = s["sv"] | 0.0f;
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
   s_hull.set(known ? t : "-");
+  s_state[0].color = hull < 0.3f ? RED : hull < 0.6f ? AMBER : 0;  // the same steps as on Combat
   s_state[0].set(known ? hull : 0, known ? t : "-");
   if (!known) s_state[0].icon.tint(MUTED);
   snprintf(t, sizeof t, "%.0f%%", shield * 100);
@@ -889,16 +903,19 @@ static void setCombat(JsonObjectConst s, bool ship) {
   float shield = s["sv"] | 0.0f, hull = s["hu"] | 0.0f, fuel = s["h2"] | -1.0f;
   snprintf(t, sizeof t, "%.0f%%", shield * 100);
   bool charged = s["so"] | 0;  // nothing in them because they are switched off is no alarm
+  bool known = ship && !s["hu"].isNull(), shielded = ship && s_faces > 0;  // not sent is not 0%
+  float weak = shield;  // the number is the average: a side that is gone must not look fine
+  for (int i = 0; i < s_faces; i++) weak = min(weak, s_face[i].target);
   for (Text *x : {&s_shield2, &s_tile[4]}) {
-    x->set(ship ? t : "-");
-    x->tint(!ship || (shield <= 0 && !charged) ? DIM : shield < 0.3f ? RED : shield < 0.6f ? AMBER : WHITE);
+    x->set(shielded ? t : "-");
+    x->tint(!shielded || (shield <= 0 && !charged) ? DIM : weak < 0.15f ? RED : weak < 0.6f ? AMBER : WHITE);
   }
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
   for (Text *x : {&s_hull2, &s_tile[3]}) {
-    x->set(ship ? t : "-");
-    x->tint(!ship ? DIM : hull < 0.3f ? RED : hull < 0.6f ? AMBER : WHITE);
+    x->set(known ? t : "-");
+    x->tint(!known ? DIM : hull < 0.3f ? RED : hull < 0.6f ? AMBER : WHITE);
   }
-  fill(s_hullBar, ship ? hull : 0, hull < 0.3f ? RED : hull < 0.6f ? AMBER : GREEN);
+  fill(s_hullBar, known ? hull : 0, hull < 0.3f ? RED : hull < 0.6f ? AMBER : GREEN);
   fill(s_boostBar, s_dial.boost.target, s_dial.boost.target < 0.3f ? RED : s_dial.boosting ? AMBER : GREEN);
   s_decoy2.set(s["cd"] | "-");
   s_noise2.set(s["cn"] | "-");
@@ -1121,6 +1138,20 @@ static void animateFlight(float dt) {
 }
 
 static void moveShields(lv_obj_t *ring) {
+  bool whole = s_faces > 0;
+  float lowest = 1, highest = 0;
+  for (int i = 0; i < s_faces; i++) {
+    whole &= min(s_face[i].now, s_face[i].target) >= 0.98f;
+    lowest = min(lowest, s_face[i].now);
+    highest = max(highest, s_face[i].now);
+  }
+  bool uneven = highest - lowest > (s_uneven ? 0.03f : 0.06f);
+  if (whole != s_whole || uneven != s_uneven) {  // changes every side, not just the ones that moved
+    s_whole = whole;
+    s_uneven = uneven;
+    lv_obj_invalidate(s_ring);
+    lv_obj_invalidate(s_ring2);
+  }
   lv_area_t a;
   lv_obj_get_coords(ring, &a);
   int r = lv_area_get_width(&a) / 2 - 4;

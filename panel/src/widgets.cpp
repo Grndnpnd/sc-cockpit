@@ -183,7 +183,8 @@ const char *switchOn(const std::string &toggle) {
 static void onButton(lv_event_t *e) {
   Button *b = (Button *)lv_event_get_user_data(e);
   if (lv_event_get_code(e) == LV_EVENT_PRESSED) { b->pressedAt = millis(); b->ignore = strayTouch(b); return; }
-  if (b->name.empty() || b->ignore) return;
+  if (b->name.empty()) return;
+  if (b->ignore) { press(("@stray" + b->name).c_str()); return; }  // only told to the PC, which writes it down
   if ((b->state == 0 || b->state == 3) && s_armed != b && switchOn(b->name)) { buttonsDisarm(); press(switchOn(b->name)); return; }
   // Eject, self destruct, emergency exit and jettison need a second tap within 3 seconds.
   if ((b->flags & FLAG_DANGER) && s_armed != b) {
@@ -572,9 +573,13 @@ static void onTank(lv_event_t *e) {
 }
 
 void Tank::make(lv_obj_t *parent, int x, int y, int w, int h, const char *name) {
-  label(parent, x - 8, y - 22, w + 16, &ox14, MUTED, name, LV_TEXT_ALIGN_CENTER);
+  title = label(parent, x - 8, y - 22, w + 16, &ox14, MUTED, name, LV_TEXT_ALIGN_CENTER);
   o = canvasBox(parent, x, y, w, h, onTank, this);
   value.o = label(parent, x - 10, y + h + 4, w + 20, &ox16, TEXT, "-", LV_TEXT_ALIGN_CENTER);
+}
+
+void Tank::show(bool on) {
+  for (lv_obj_t *part : {title, o, value.o}) on ? lv_obj_remove_flag(part, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(part, LV_OBJ_FLAG_HIDDEN);
 }
 
 void Tank::set(float f) {
@@ -606,7 +611,9 @@ static void onRing(lv_event_t *e) {
   lv_obj_get_coords(r->o, &a);
   int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2, rad = lv_area_get_width(&a) / 2 - 1;
   arc(l, cx, cy, rad, 9, 0, 360, TRACK);
-  arc(l, cx, cy, rad, 9, 270, 270 + 359.9f * r->level.now, levelColor(r->level.now));
+  uint32_t c = r->color ? r->color : levelColor(r->level.now);
+  if (r->level.now > 0.995f) arc(l, cx, cy, rad, 9, 0, 360, c);  // closed, without a hairline at the top
+  else arc(l, cx, cy, rad, 9, 270, 270 + 359.9f * r->level.now, c);
 }
 
 void Ring::make(lv_obj_t *parent, int cx, int y, int size, const char *iconText, const char *name) {
@@ -621,7 +628,7 @@ void Ring::make(lv_obj_t *parent, int cx, int y, int size, const char *iconText,
 void Ring::set(float f, const char *t) {
   level.target = constrain(f, 0.0f, 1.0f);
   value.set(t);
-  icon.tint(f < 0.15f ? RED : f < 0.3f ? AMBER : MUTED);
+  icon.tint(color ? color : f < 0.15f ? RED : f < 0.3f ? AMBER : MUTED);
 }
 
 void Ring::tick() { if (level.step(0.15f)) lv_obj_invalidate(o); }

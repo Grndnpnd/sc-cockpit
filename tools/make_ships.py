@@ -57,14 +57,15 @@ def hull(lum, a):
     return np.clip((0.10 + 0.46 * tone ** 1.3 + 0.55 * lines) * a + 0.75 * rim, 0, 1)
 
 
-def engine_glow(a):
+def engine_glow(a, start=0.62):
+    """`start` is how far back an engine can be, from nose to stern: further with the cargo racks out, which end square too."""
     solid = a > 0.5
     ys = np.nonzero(solid.any(1))[0]
     top, bottom = ys[0], ys[-1]
     # The rearmost solid pixel of every column, and how flat the outline is there (engines end square).
     stern = np.where(solid.any(0), SIZE - 1 - np.argmax(solid[::-1], 0), -1)
     slope = np.array([np.ptp(s) if (s := stern[max(0, x - 3):x + 4]).min() >= 0 else 99 for x in range(SIZE)])
-    far = np.clip((stern - (top + 0.62 * (bottom - top))) / (0.16 * (bottom - top)), 0, 1)
+    far = np.clip((stern - (top + start * (bottom - top))) / (0.16 * (bottom - top)), 0, 1)
     power = far * np.clip((14 - slope) / 9, 0, 1)
     power[np.isin(np.arange(SIZE), np.nonzero(power > 0.3)[0], invert=True)] = 0
     # Drop slivers thinner than an engine.
@@ -124,7 +125,7 @@ def main():
     biggest = 0
     for n, path in enumerate(files):
         lum, a = fit(path)
-        glow = engine_glow(a)
+        glow = engine_glow(a, 0.8 if path.stem.endswith("+extended") else 0.62)
         area = boxes(glow)
         keep = np.zeros_like(glow)
         for x, y, w, h in area:

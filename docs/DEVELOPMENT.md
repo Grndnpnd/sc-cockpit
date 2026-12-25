@@ -140,6 +140,7 @@ Good to know:
 
 ## Ship pictures
 
-`tools\get_ships.py` downloads a top view of every ship from FleetYards.net and skips the ones you have.
+`tools\get_ships.py` downloads a top view of every ship from FleetYards.net and skips the ones you have. The Hull A, B and C
+get a second one with the spindles out; `picture()` in `bridge/serial_panel.py` picks between them.
 `tools\make_ships.py` turns each into three layers: hull, engine glow and headlights. Engine positions are worked out from
 the ship's outline, so they are approximate. A ship without a picture gets a generic one.
