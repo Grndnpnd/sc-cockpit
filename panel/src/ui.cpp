@@ -382,7 +382,8 @@ static void buildShip(lv_obj_t *p) {
   s_noise = corner(p, 682, 8, "NOISE", LV_TEXT_ALIGN_RIGHT, &s_cornerName[1]);
   s_hull = corner(p, 232, 490, "HULL", LV_TEXT_ALIGN_LEFT);
   s_guns = corner(p, 682, 490, "GUNS READY", LV_TEXT_ALIGN_RIGHT, &s_cornerName[2]);
-  limitButtons(p, 2, 232, 720, 444, 72, 44);
+  limitButtons(p, 2, 232, 720, 440, 72, 42);
+  for (Button *b : {&s_limitDown[2], &s_limitUp[2]}) lv_obj_set_ext_click_area(b->o, 8);
   for (int i = 0; i < SHIP_N; i++) s_shipBtn[i].make(p, i < 5 ? 8 : 804, 8 + (i % 5) * 88, 212, 80, LOOK_SWITCH);
   for (int i = 0; i < TOOL_N; i++) {
     s_toolBtn[i].make(p, 804 + (i % 2) * 108, 8 + (i / 2) * 73, 104, 67, LOOK_ICON);
@@ -867,7 +868,7 @@ void uiState(JsonObjectConst s) {
     bool changed = setTabs(tabs);
     if (number != went) {
       went = number;
-      if (firm) s_picked = false;
+      if (firm && !(s_picked && page == s_current)) s_picked = false;  // already there by your own pick: still yours
       if (!s_picked && s_current != ALL && hasTab(page)) uiPage(page);
     }
     // The tab you were on is gone: back to the one before it.

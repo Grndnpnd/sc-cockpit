@@ -157,9 +157,9 @@ def pick_tools(snap: dict, buttons: dict, session: dict) -> list[dict]:
         master = tail((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_")
         switch = {**tools["master"], "label": "In NAV" if master == "navigation" else "In SCM"}
         top = [tools[k]["mode"] for k in ("flying", jobs[0], "scanning")] + [tools[jobs[1]]["mode"] if len(jobs) > 1 else switch]
-        spare = [] if mode == "salvage" else [switch] if len(jobs) > 1 else [tools["limiter"]]  # salvage fills all eight
+        last = [switch] if len(jobs) > 1 else tools["salvage"]["buttons"][7:] if mode == "salvage" else [tools["limiter"]]
         has_vtol = ((ship.get("flight") or {}).get("state") or {}).get("vtol") is not None
-        rows = top + [tools["no_vtol"] if b.get("lamp") == "vtol" and not has_vtol else b for b in tools[mode]["buttons"]] + spare
+        rows = top + [tools["no_vtol"] if b.get("lamp") == "vtol" and not has_vtol else b for b in tools[mode]["buttons"][:7]] + last
     session["tools"] = rows
     return rows
 
@@ -305,12 +305,14 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
                  int(is_open), gear]
 
     if tools and job in (*WORK, "scanning"):  # at work: how high, how fast and how much fuel, in the Ship page's corners
-        fuel = out.get("h2")
+        fuel = out.get("h2") if power.get("engines") else None  # engines off: the tank reads empty
+        ground = float(ins.get("radar_altitude") or 0)  # not the altitude above sea level: this is what you can fly into
+        high = height if (above := ground < 1e30) is False else ground
         near = annunciator("prox") & 3
         rate = abs(float(ins.get("speed") or 0))
-        out["cr"] = [["HEIGHT", "SPACE" if space else f"{height / 1000:.0f} km" if abs(height) >= 10000 else f"{height:.0f} m", near if near > 1 else OFF],
+        out["cr"] = [["ABOVE GROUND" if above else "ALTITUDE", "SPACE" if abs(high) > 1e30 else f"{high / 1000:.0f} km" if abs(high) >= 10000 else f"{high:.0f} m", near if near > 1 else OFF],
                      ["SPEED M/S", f"{rate:.1f}" if rate < 10 else f"{rate:.0f}", OFF],
-                     ["HYDROGEN", "-" if fuel is None else f"{100 * fuel:.0f}%", RED if (fuel or 1) < 0.1 else AMBER if (fuel or 1) < 0.25 else OFF]]
+                     ["HYDROGEN", "-" if fuel is None else f"{100 * fuel:.0f}%", OFF if fuel is None else RED if fuel < 0.1 else AMBER if fuel < 0.25 else OFF]]
 
     # pilot
     def gauge(key):
@@ -491,6 +493,7 @@ class SerialPanel:
     is no cable, if the panel knows your network and was connected by cable once."""
 
     def __init__(self, hub, port: str, rate: float):
+        self.watching: asyncio.Task | None = None  # whether the last mode button did anything
         self.hub, self.want, self.rate = hub, port, rate
         self.buttons, self.session = load_buttons(), {}
         self.link: UsbLink | WifiLink | None = None
@@ -581,15 +584,18 @@ class SerialPanel:
             print(f"[panel] {name} -> {result['status']}", flush=True)
             text = human(name) if ok else f"{human(name)}: {result['status'].replace('_', ' ').lower()}"
             await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)})
-            if ok and name in MODE_BUTTONS:
-                self.watching = asyncio.create_task(self.changed(MODE_BUTTONS[name], self.hub.pressed))
+            if name.startswith(("v_set_", "v_operator_mode_cycle")):  # a newer mode button makes the last one's outcome uninteresting
+                if self.watching:
+                    self.watching.cancel()
+                self.watching = asyncio.create_task(self.changed(MODE_BUTTONS[name])) if ok and name in MODE_BUTTONS else None
 
-    async def changed(self, wanted: tuple, count: int) -> None:
+    async def changed(self, wanted: tuple) -> None:
         """The game answers OK to a mode button even when nothing happens, so look, and say so. It never presses again."""
-        await asyncio.sleep(1.2)
-        now = self.hub.operator_mode().replace("ACTOR_OPERATOR_MODE_", "")
-        if now and now not in wanted and self.hub.pressed == count:
-            await asyncio.to_thread(self.write, {"t": "r", "ok": False, "m": "The ship did not change mode"})
+        for _ in range(12):
+            await asyncio.sleep(0.1)
+            if self.hub.operator_mode().replace("ACTOR_OPERATOR_MODE_", "") in ("", *wanted):
+                return
+        await asyncio.to_thread(self.write, {"t": "r", "ok": False, "m": "The ship did not change mode. Try again."})
 
     async def said(self, msg: dict) -> None:
         """The panel recognised one of the voice commands."""
@@ -605,6 +611,8 @@ class SerialPanel:
             if ok:
                 await asyncio.to_thread(self.write, {"t": "page", "n": page})
         elif command.get("mode"):
+            if self.watching:
+                self.watching.cancel()
             status = await self.hub.to_mode(VOICE_MODES[command["mode"]])
             ok = status == "OK"
         else:

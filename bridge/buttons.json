@@ -88,9 +88,9 @@
         {"action": "v_atc_request", "label": "Call ATC", "icon": "radio-tower"},
         {"action": "v_invoke_ping", "label": "Radar ping", "icon": "radar"},
         {"action": "v_flightready", "label": "Flight ready", "icon": "airplane-takeoff"},
-        {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
         {"action": "v_toggle_landing_system", "label": "Gear", "icon": "airplane-landing", "lamp": "gear"},
         {"action": "v_vtol_toggle", "label": "VTOL", "icon": "arrow-expand-vertical", "lamp": "vtol"},
+        {"action": "v_toggle_all_doorlocks", "label": "Locks", "icon": "lock", "lamp": "locks"},
         {"action": "v_toggle_all_doors", "label": "Doors", "icon": "door-open", "lamp": "doors"}
       ]
     },
@@ -103,8 +103,8 @@
         {"action": "v_mining_use_consumable1", "label": "Module 1", "icon": "numeric-1-box"},
         {"action": "v_mining_use_consumable2", "label": "Module 2", "icon": "numeric-2-box"},
         {"action": "v_mining_use_consumable3", "label": "Module 3", "icon": "numeric-3-box"},
-        {"action": "v_mining_use_permanent_modifier", "label": "Modifier", "icon": "chip"},
-        {"action": "v_jettison_volatile_cargo", "label": "Jettison", "icon": "bomb"}
+        {"action": "v_jettison_volatile_cargo", "label": "Jettison", "icon": "bomb"},
+        {"action": "v_mining_use_permanent_modifier", "label": "Modifier", "icon": "chip"}
       ]
     },
     "scanning": {
@@ -123,13 +123,13 @@
       "ships": ["drak_vulture", "aegs_reclaimer", "misc_fortune", "argo_moth", "rsi_salvation", "gama_hyun"],
       "mode": {"action": "v_set_salvage_mode", "label": "Salvage", "icon": "recycle", "lamp": "salvaging"},
       "buttons": [
-        {"action": "v_salvage_focus_fracture", "label": "Fracture", "icon": "hammer"},
-        {"action": "v_salvage_focus_disintegrate", "label": "Disintegrate", "icon": "atom"},
-        {"action": "v_salvage_decrease_beam_spacing", "label": "Narrower", "icon": "arrow-collapse-horizontal"},
-        {"action": "v_salvage_increase_beam_spacing", "label": "Wider", "icon": "arrow-expand-horizontal"},
         {"action": "v_salvage_focus_left", "label": "Left head", "icon": "arrow-left-bold"},
         {"action": "v_salvage_focus_right", "label": "Right head", "icon": "arrow-right-bold"},
-        {"action": "v_salvage_focus_all_heads", "label": "All heads", "icon": "select-group"},
+        {"action": "v_salvage_decrease_beam_spacing", "label": "Narrower", "icon": "arrow-collapse-horizontal"},
+        {"action": "v_salvage_increase_beam_spacing", "label": "Wider", "icon": "arrow-expand-horizontal"},
+        {"action": "v_salvage_focus_fracture", "label": "Fracture", "icon": "hammer"},
+        {"action": "v_salvage_focus_disintegrate", "label": "Disintegrate", "icon": "atom"},
+        {"action": "v_salvage_toggle_beam_spacing_axis", "label": "Turn beams", "icon": "screen-rotation"},
         {"action": "v_salvage_cycle_modifiers_focused", "label": "Modifier", "icon": "chip"}
       ]
     },

@@ -7,7 +7,7 @@ whether you are shooting or being hit. The panel only draws the list it is given
 - Mining and salvage have no tab: their buttons are on the Ship page, which comes up once you have been in the mode for
   a moment, and goes away again if it came by itself. Tapping a mode button there never takes you anywhere. In those
   ships scan mode works the same way.
-- The game's HIT and MISL lights bring up Combat: every new missile, and the first hit after a quiet minute, even if you
+- The game's HIT and MISL lights bring up Combat: every new missile, and the first hit after 40 quiet seconds, even if you
   picked another tab. Later hits and your own shots do so only if you have not picked one since. Nothing else counts: hull
   and shields also fall when you scrape a hangar or switch the shields off.
 - In NAV, or while a jump is lining up, no hit or missile takes the page: you are leaving, and need the quantum slider.
@@ -24,7 +24,8 @@ ROLES = ("auto", "pilot", "gunner", "crew", "everything")
 JOBS = ("mining", "salvage", "scanning")
 SETTLE = 10.0  # getting in or out of a seat takes a few seconds in which the game sends no ship
 HIT_SHOWS = 30.0  # keep Combat this long after a hit, whatever mode the ship is in
-QUIET = 60.0  # a hit after this long without one is a new attack
+QUIET = 40.0  # a hit after this long without one is a new attack: lulls in a recorded fight were 20 to 35 s
+BORDER = 1.0  # guns blink up to 0.6 s before the game says you crossed an armistice border, so wait before calling it a shot
 TAP = 2.0  # a mode change this soon after a mode button on the panel came from that button
 DWELL, CYCLE = 0.8, 1.5  # stay in a mode this long before the page follows; longer while stepping with the panel's button
 
@@ -51,6 +52,7 @@ class Tabs:
         self.brought = False  # the Ship page came up by itself
         self.armistice = None
         self.nav = False
+        self.shot_at: float | None = None  # a shot that may still turn out to be a border
         self.guns: tuple = ()
         self.dropped: float | None = None
         self.go = [0, FLIGHT, 0]  # number (goes up at every jump), page, 1 if it may overrule the user's own pick
@@ -114,14 +116,18 @@ class Tabs:
             self.mode, self.mode_at = mode, now
         zone = (actor.get("location") or {}).get("armistice_zone")
         if zone != self.armistice:
-            self.armistice, self.border_at = zone, now  # guns blink at the border
-        shot = self.fired(st, mode, now)
+            self.armistice, self.border_at, self.shot_at = zone, now, None  # guns blink at the border
+        if self.fired(st, mode, now):
+            self.shot_at = self.shot_at or now
+        shot = self.shot_at is not None and now - self.shot_at >= BORDER
+        if shot:
+            self.shot_at = None
 
         lamps = {k: word(v, "ANNUNCIATOR_STATE_") for k, v in (ship.get("annunciators") or {}).items()}
         hit, missile = any(lamps.get(k, "").startswith(("minor", "major")) for k in ("hit", "misl")), lamps.get("misl") == "major_flashing"
         drive = word((ship.get("quantum_travel") or {}).get("state"), "QUANTUM_TRAVEL_STATE_")
-        fighting = word((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") == "scm" and drive not in ("aligning", "traveling")
         was_nav, self.nav = self.nav, word((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") == "navigation"
+        fighting = bool(ship) and not self.nav and drive not in ("aligning", "traveling")
         leaving = self.nav and not was_nav and now - self.fought < HIT_SHOWS
         if hit:
             self.due |= (missile and now - self.missile_at > 2) or (fighting and now - self.fought > QUIET)
@@ -150,6 +156,7 @@ class Tabs:
         tabs.append(ALL)
 
         home = {"foot": PILOT, "menu": FLIGHT, "pilot": SHIP if on_ship else FLIGHT, "gunner": SHIP if on_ship else COMBAT, "crew": SHIP}
+        jumps = self.go[0]
         if self.place != old_place:
             self.jump_away()
             if home[self.place] in tabs and "menu" not in (old_place, self.place) or self.place == "pilot":
@@ -158,6 +165,7 @@ class Tabs:
         elif leaving and place == "pilot":
             self.jump_away()
             self.jump(FLIGHT, True)
+            self.fought = -1e9  # hit again after dropping back to SCM: that is a new attack
         elif mode != old_mode and mode == "missile" and COMBAT in tabs:
             self.jump_away()
             self.jump(COMBAT, True)
@@ -174,12 +182,13 @@ class Tabs:
             self.jump(*self.then[1:])
             self.then = None
         if mode != old_mode and self.place == old_place:
-            if now - self.tapped <= TAP or leaving:
+            if now - self.tapped <= TAP or leaving or self.go[1:] == [COMBAT, 1] and self.go[0] != jumps:
                 self.jump_away()
             elif on_ship:
                 self.then = (now + (CYCLE if now - self.cycled <= TAP else DWELL), SHIP, True)
             else:
-                self.then = (now + DWELL, FLIGHT, False) if self.brought and mode != "missile" else None
+                back = COMBAT if now - self.fought < HIT_SHOWS and not self.nav else FLIGHT
+                self.then = (now + DWELL, back, False) if self.brought and mode != "missile" else None
 
         names = {FLIGHT: ("FLIGHT", "speedometer"), SHIP: ("SHIP", "engine"), PILOT: ("PILOT", "account"),
                  ALL: ("ALL", "tune"), COMBAT: ("TURRET" if place == "gunner" else "COMBAT", "crosshairs"),

@@ -29,7 +29,7 @@ flight data, inside a render of the case: see [what has been tested](#what-has-b
 The pictures and the video use made-up flight data. The video is from before the Combat, Turret and Scan
 tabs and the mining and salvage buttons were added.
 
-**The tabs follow what you are doing.** They come and go with your seat and the ship's mode, so you only see what you can use:
+**The tabs follow what you are doing.** They come and go with your seat and the ship's mode:
 
 - **Flight:** speed, heading, altitude and G graphs, fuel, warning lights, 16 buttons, a slider to engage quantum, and
   buttons to switch between SCM and NAV and to step through guns, missiles and scan. In space it says IN SPACE instead of
@@ -40,15 +40,15 @@ tabs and the mining and salvage buttons were added.
 - **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
   In a mining or salvage ship the buttons on the right follow the mode: flying, mining, salvage or scanning, with the
-  buttons to change mode always in the same place above them. While you work, the corners show your height, speed and
-  hydrogen, with the speed limit below.
+  buttons to change mode always in the same place above them. While you work, the corners show your height above
+  ground, speed and hydrogen, with the speed limit below.
 - **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
   aUEC earned this session.
-- **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that can't work where you
-  are.
+- **All:** the actions the game lets other programs press (191 in LIVE 5.0), without the groups that make no sense
+  where you are.
 - **The corner button** (top left) picks who the tabs are for: automatic, pilot, gunner, crew, or everything.
 - **A second tap** is always needed for eject, self-destruct, emergency exit and jettison (they have a red edge), and for
-  cutting the power or the engines, wherever the button is. Switching those two back on takes one.
+  cutting the power or the engines, wherever the button is. On Flight, Combat and Ship, switching those two back on takes one.
 - **No game running:** the panel shows moving stars, says why, and dims.
 
 **It talks and listens.** All of this is on the gear button, top left:

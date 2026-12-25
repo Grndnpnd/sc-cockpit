@@ -384,8 +384,11 @@ async def helmet_loop(hub: Hub) -> None:
 
 
 async def broadcast_loop(hub: Hub, rate: float) -> None:
+    stalled = False
     while True:
         await asyncio.sleep(1 / rate)
+        if hub.stalled() != stalled:  # nothing arrives to say so by itself
+            stalled, hub.dirty = not stalled, True
         if hub.dirty and hub.clients:
             hub.dirty = False
             hub.broadcast_now(hub.snapshot())
