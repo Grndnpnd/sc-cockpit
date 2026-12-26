@@ -16,7 +16,8 @@ whether you are shooting or being hit. The panel only draws the list it is given
   Going to NAV during a fight brings up Flight, where the slider is.
 - Tabs that come and go are on the left, so the others never move.
 - The All tab is never left by itself.
-- In the pilot seat you start on Flight, or on Ship if that is the page you flew this ship with before. Who the tabs are
+- Sitting down in a parked ship brings up Ship; when you lift off, Flight follows, unless you picked a page yourself.
+- In the air you start on Flight, or on Ship if that is the page you flew this ship with before. Who the tabs are
   for (the corner button) is remembered for each kind of seat in each ship; what you pick outside a ship counts for all
   others. Gunner or crew, picked in the pilot seat, only lasts until you leave it: those have no Flight page.
 """
@@ -72,6 +73,7 @@ class Tabs:
         self.busy_at, self.came = -1e9, False  # the last hit, lock or shot; Combat came up by itself
         self.then: tuple | None = None  # (when, page, firm): where to go if the mode lasts
         self.brought = False  # the Ship page came up by itself
+        self.parked = False  # it came up because you sat down in a parked ship
         self.armistice = None
         self.nav = False
         self.shot_at: float | None = None  # a shot that may still turn out to be a border
@@ -146,7 +148,7 @@ class Tabs:
         return False
 
     def jump_away(self) -> None:
-        self.then, self.brought, self.came = None, False, False
+        self.then, self.brought, self.came, self.parked = None, False, False, False
 
     # -- what to show ------------------------------------------------------------------------------------
     def update(self, st: dict, now: float | None = None, jobs: list[str] = ()) -> dict:
@@ -158,7 +160,8 @@ class Tabs:
         if other := name != self.ship:
             self.stayed(now)
             self.ship = name
-        if ((ship.get("flight") or {}).get("state") or {}).get("is_landed"):
+        landed = ((ship.get("flight") or {}).get("state") or {}).get("is_landed")
+        if landed:
             page = self.page
             self.stayed(now)  # the flight that just ended counts
             self.page, self.page_at = page, now  # what you look at while parked or loading says nothing about how you fly
@@ -216,8 +219,9 @@ class Tabs:
         jumps = self.go[0]
         if self.place != old_place:
             self.jump_away()
-            if home[self.place] in tabs and "menu" not in (old_place, self.place) or self.place == "pilot":
-                self.jump(home[self.place] if home[self.place] in tabs else tabs[0], True)
+            if home[self.place] in tabs and self.place != "menu" or self.place == "pilot":
+                self.parked = self.place == "pilot" and bool(landed) and home["pilot"] == FLIGHT and SHIP in tabs
+                self.jump(SHIP if self.parked else home[self.place] if home[self.place] in tabs else tabs[0], True)
                 self.brought = self.place == "pilot" and on_ship and self.memory.get(self.ship, "page") != SHIP
         elif leaving and place == "pilot":
             self.jump_away()
@@ -239,6 +243,10 @@ class Tabs:
             self.jump_away()
             self.jump(JOB if JOB in tabs else home["pilot"], False)
             self.brought = on_ship
+        elif self.parked and not landed and self.place == "pilot" and FLIGHT in tabs:
+            self.jump_away()
+            if not on_ship:
+                self.jump(FLIGHT, False)
         elif self.then and now >= self.then[0]:
             self.brought = self.then[1] == SHIP
             self.jump(*self.then[1:])

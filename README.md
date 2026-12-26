@@ -40,9 +40,10 @@ tabs and the mining and salvage buttons were added.
 - **Turret:** takes Combat's place in a gunner's seat, with that turret's guns and the buttons to enter remote turrets.
 - **Scan:** opens when a ship that isn't made for mining or salvage goes into scan mode.
 - **Ship:** a picture of the ship you are flying, with shields around it. Touch parts of the ship to switch them.
+  It opens when you sit down in a parked ship, and Flight takes over when you lift off, unless you picked a page yourself.
   In a mining, salvage or refuelling ship the buttons on the right follow the mode, with the
   buttons to change mode always in the same place above them. A Hull A to E gets the buttons for landing with cargo, and
-  a Hull A, B or C shows its spindles in or out. While you work, the corners show your height above
+  a Hull A, B or C shows its spindles in or out, as last set from the panel. While you work, the corners show your height above
   ground, speed and hydrogen, with the speed limit below; on a Hull they always do.
 - **Pilot:** heartbeat, vitals, whether you are downed and for how long, whether your helmet is on, current contract and
   aUEC earned this session.

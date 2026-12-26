@@ -115,7 +115,8 @@ def human(action: str) -> str:
     for short, full in (("flightready", "flight ready"), ("qdrive", "quantum drive"), ("doorlocks", "door locks"),
                         ("portlocks", "port locks"), ("viewownplayer", "view own player"), ("atease", "at ease"),
                         ("cyclechannel", "cycle channel"), ("pc pit inventory", "inventory"), ("mobiglas", "mobiGlas"),
-                        ("scanning trigger scan", "scan"), ("consumable", "consumable ")):
+                        ("scanning trigger scan", "scan"), ("transform deploy", "wings or spindles out"),
+                        ("transform retract", "wings or spindles in"), ("atc loading area request", "loading area"), ("atc request", "call ATC"), ("consumable", "consumable ")):
         label = label.replace(short, full)
     label = label.replace("gsafe", "G-safe").replace("gforce", "G-force").replace("gmeter", "G-meter")
     label = re.sub(r"\b(atc|hud|hmd|esp|vtol|pip|ui|scm|nav)\b", lambda m: m.group(0).upper(), label)
@@ -266,7 +267,7 @@ def fit(snap: dict, buttons: dict, session: dict) -> dict:
 
 
 def pick_tools(snap: dict, buttons: dict, session: dict) -> list[dict]:
-    """The Ship page's right-hand column in a ship made for mining, salvage, refuelling or cargo; nothing in any other ship.
+    """The Ship page's right-hand column: twelve buttons for what the ship is made for. A vehicle without a job keeps its switches.
 
     At work the top four never change: Fly, the ship's job, Scan mode, and its second job or SCM/NAV. So the one you tap stays
     under your finger. The other eight follow the mode the ship is in. A cargo ship has one job, landing with cargo, so there
@@ -289,6 +290,8 @@ def pick_tools(snap: dict, buttons: dict, session: dict) -> list[dict]:
         rows = top + eight[:7] + last
     elif model(ship["class_name"]) in tools["cargo"]["ships"]:
         rows = tools["cargo"]["buttons"]
+    elif not drives:
+        rows = tools["plain"]["buttons"]
     session["tools"] = rows
     return rows
 
@@ -504,7 +507,8 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         v = vit.get(key) or {}
         cur, top = float(v.get("current") or 0), float(v.get("max") or 0)
         # Oxygen comes as 0..1, the rest as 0..100.
-        return [ratio(cur / top), f"{100 * cur / top:.0f}" if top <= 1 else f"{cur:.0f}"] if top else [0, "-"]
+        # The game's own mobiGlas cuts the decimals off: 51.96 is 51 there.
+        return [ratio(cur / top), str(int((100 * cur / top if top <= 1 else cur) + 0.001))] if top else [0, "-"]
 
     out["pn"] = plain(astate.get("player_name")) or "PILOT"
     out["hr"] = real(vit.get("heart_rate"), 1)
@@ -598,6 +602,26 @@ def find_ship(class_name: str) -> str:
         if rank > score:
             best, score = name, rank
     return best
+
+
+def with_spindles(snap: dict, memory) -> dict:
+    """The Hull ships never say where their spindles are (seen in the game on a B and a C), so go by the last thing the panel
+    asked for. It is kept for that one ship, by the number in its seat's name: a newly delivered one has them in. A Hull C can
+    only land with them in."""
+    ship = (snap["state"].get("vehicle") or {}).get("state") or {}
+    flight = ship.get("flight") or {}
+    name = (ship.get("class_name") or "").lower()
+    if not name.startswith("misc_hull_") or (flight.get("state") or {}).get("transformation") is not None:
+        return snap
+    if model(name) == "misc_hull_c" and flight.get("state", {}).get("is_landed"):
+        memory.put(name, "spindles_out", None)
+    out = memory.get(name, "spindles_out") == seat_of(snap["state"])
+    flight = {**flight, "state": {**(flight.get("state") or {}), "transformation": "VEHICLE_COMPONENT_DEPLOYMENT_STATE_" + ("DEPLOYED" if out else "RETRACTED")}}
+    return {**snap, "state": {**snap["state"], "vehicle": {**snap["state"]["vehicle"], "state": {**ship, "flight": flight}}}}
+
+
+def seat_of(state: dict) -> str:
+    return ((state.get("actor") or {}).get("state") or {}).get("seat_name") or "?"
 
 
 def picture(ship: dict, shown: str) -> str:
@@ -802,8 +826,10 @@ class SerialPanel:
                 self.tabs.tapped = time.monotonic()
             elif name.startswith("v_operator_mode_cycle"):
                 self.tabs.cycled = time.monotonic()
+            name = self.spindles(name)
             result = await self.hub.trigger(name, msg.get("h") or None)
             ok = result["status"] == "OK"
+            self.moved(name, ok)
             print(f"[panel] {name} -> {result['status']}", flush=True)
             text = human(name) if ok else f"{human(name)}: {result['status'].replace('_', ' ').lower()}"
             await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)})
@@ -811,6 +837,20 @@ class SerialPanel:
                 if self.watching:
                     self.watching.cancel()
                 self.watching = asyncio.create_task(self.changed(MODE_BUTTONS[name])) if ok and name in MODE_BUTTONS else None
+
+    def spindles(self, name: str) -> str:
+        """On a ship that does not say where its spindles are, send out or in, never "the other way": then the panel knows."""
+        ship = (self.hub.state.get("vehicle") or {}).get("state") or {}
+        known = with_spindles({"state": self.hub.state}, self.memory)["state"]
+        if name != "v_transform_cycle" or known is self.hub.state:
+            return name
+        out = self.memory.get(ship["class_name"], "spindles_out") == seat_of(known)
+        return "v_transform_retract" if out else "v_transform_deploy"
+
+    def moved(self, name: str, ok: bool) -> None:
+        ship = ((self.hub.state.get("vehicle") or {}).get("state") or {}).get("class_name") or ""
+        if ok and name in ("v_transform_deploy", "v_transform_retract") and ship.lower().startswith("misc_hull_"):
+            self.memory.put(ship, "spindles_out", seat_of(self.hub.state) if name == "v_transform_deploy" else None)
 
     async def changed(self, wanted: tuple) -> None:
         """The game answers OK to a mode button even when nothing happens, so look, and say so. It never presses again."""
@@ -841,6 +881,7 @@ class SerialPanel:
         else:
             status = not_now(command["action"], self.hub.state) or (await self.hub.trigger(command["action"], None))["status"]
             ok = status == "OK"
+            self.moved(command["action"], ok)
         print(f"[panel] voice: {command['say'][0]} ({sure}) -> {status}", flush=True)
         text = command["say"][0].capitalize() + ("" if ok else f": {status.replace('_', ' ').lower() if status.isupper() else status}")
         await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(text)}, *([] if ok else [{"t": "snd", "n": "unable"}]))
@@ -869,7 +910,7 @@ class SerialPanel:
                     asked = time.time()
                     await asyncio.to_thread(self.write, {"t": "hi"})
                 continue
-            snap = self.hub.snapshot()
+            snap = with_spindles(self.hub.snapshot(), self.memory)
             if resting := self.resting(snap):  # no frames: the panel shows its moving stars and dims, never a still page
                 if time.monotonic() - asked_idle > (1 if self.session.get("units") else 10):
                     asked_idle = time.monotonic()  # firmware before 0.5.3 only knows "Lost the bridge": say now and then what it is

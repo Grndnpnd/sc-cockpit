@@ -62,6 +62,8 @@ Seen in LIVE 5.0.205:
 - Jump points: the game's own key is "Jump Drive - Request Jump", but it isn't among the 191 actions. The only quantum one is
   `v_toggle_qdrive_engagement`; whether that opens a jump point hasn't been tried. Opening one and flying through (Nyx to Stanton, 12-23) sent no event and
   `quantum_travel` stayed IDLE; only the quantum fuel fell, for about 75 seconds.
+- The only calls the API has are `v_atc_request` and `v_atc_loading_area_request`, and both reach ATC. The Cargo contact on the
+  game's own list has no action (12-25).
 - Not sent: pitch and roll, rock and laser values, cargo. Scanning ore with a Constellation sent nothing about the rock (12-22).
   Neither did 19 minutes in mining mode in a Hyun (12-23): the schema has mining and scanning only as names of modes.
 - Door locks: `v_toggle_all_doorlocks`, `v_lock_all_doors` and `v_unlock_all_doors` all answer OK, but `lock_state`
@@ -141,6 +143,8 @@ Good to know:
 ## Ship pictures
 
 `tools\get_ships.py` downloads a top view of every ship from FleetYards.net and skips the ones you have. The Hull A, B and C
-get a second one with the spindles out; `picture()` in `bridge/serial_panel.py` picks between them.
+get a second one with the spindles out; `picture()` in `bridge/serial_panel.py` picks between them. The Hull ships do not send
+`transformation` (seen in the game on a B and a C, 12-25), so the panel goes by the last out or in it asked for
+(`with_spindles()`). Move them with a key instead and the picture is wrong until the next tap.
 `tools\make_ships.py` turns each into three layers: hull, engine glow and headlights. Engine positions are worked out from
 the ship's outline, so they are approximate. A ship without a picture gets a generic one.
