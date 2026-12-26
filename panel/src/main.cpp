@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.6";
+static const char *VERSION = "0.5.7";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -251,6 +251,7 @@ static void power(bool offline, uint32_t quiet) {
     uiResult(false, "Panel battery low");
   }
   int want = g_set.bright;
+  if (lv_display_get_inactive_time(nullptr) > DIM_MS) uiSettings(false);  // left open, it would stand still for hours
   if (offline && quiet > DIM_MS && lv_display_get_inactive_time(nullptr) > 30000)
     want = draining && quiet > DARK_MS ? 0 : min(DIMMED, want);
   if (wifiPowering()) want = min(want, WIFI_START);

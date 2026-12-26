@@ -16,7 +16,7 @@ static const int TOP_H = 48, PAGE_H = 600 - TOP_H, PAGES = 6;
 enum { FLIGHT, SHIP, PILOT, ALL, COMBAT, JOB };  // COMBAT is also the Turret tab; the bridge names them (tabs.py)
 static const int FLIGHT_N = 16, SHIP_N = 10, PILOT_N = 6, TOOL_N = 12, COMBAT_N = 16, JOB_N = 12;
 
-static lv_obj_t *s_page[PAGES], *s_nav[PAGES], *s_dot, *s_toast, *s_offline;
+static lv_obj_t *s_page[PAGES], *s_nav[PAGES], *s_dot, *s_toast, *s_offline, *s_offlineWords;
 static Text s_navText[PAGES], s_navIcon[PAGES], s_role;
 static int s_order[PAGES], s_tabN, s_current = -1, s_before = -1;
 static bool s_picked;  // you chose a tab yourself: shooting or a hit must not take it away
@@ -1221,6 +1221,9 @@ static void animate(lv_timer_t *) {  // 30 times a second
   for (BatteryPill &p : s_pill) p.tick();
   if (!lv_obj_has_flag(s_offline, LV_OBJ_FLAG_HIDDEN)) {
     s_space.tick(dt);
+    static float clock;  // the words and the gear wander over the whole screen: a still picture for hours marks an LCD
+    clock += dt;
+    lv_obj_set_pos(s_offlineWords, 262 + (int)(250 * sinf(clock * 0.0157f)), 220 + (int)(210 * sinf(clock * 0.0097f)));
     return;
   }
   s_alt.step(0.25f, 0.2f);
@@ -1293,10 +1296,13 @@ void uiBegin(PressHandler onPress, const char *version) {
   s_offline = box(lv_layer_top(), 0, 0, 1024, 600, 0x020406);
   s_space.make(s_offline, 0, 0, 1024, 600, 90, 600, false);
   s_space.speed.now = s_space.speed.target = 0.35f;
-  lv_obj_t *t = label(s_offline, 0, 262, 1024, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
+  s_offlineWords = box(s_offline, 262, 220, 500, 160, 0);
+  lv_obj_set_style_bg_opa(s_offlineWords, LV_OPA_TRANSP, 0);
+  lv_obj_remove_flag(s_offlineWords, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *t = label(s_offlineWords, 0, 42, 500, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
   lv_obj_set_style_text_letter_space(t, 14, 0);
-  s_offlineText.o = label(s_offline, 0, 312, 1024, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
-  gear(s_offline, 968, 8, s_pill[1]);
+  s_offlineText.o = label(s_offlineWords, 0, 92, 500, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
+  gear(s_offlineWords, 226, 118, s_pill[1]);
   uiSettingsBegin(version);
 
   uiActionsEnd();
