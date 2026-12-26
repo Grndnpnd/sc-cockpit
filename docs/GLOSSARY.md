@@ -17,6 +17,12 @@
 | Radar ping | Shows what is around you. Others can notice it |
 | Call ATC | Asks for a landing pad or an open hangar |
 | Armistice zone | Nobody can fire here |
+| Destruct | Self-destruct: blows up your ship. Needs a second tap |
+| Docking | Connects to a station's docking port, for ships too big to land |
+| Spindles | The cargo arms of a Hull A, B or C. Out for cargo, in to land |
+| Loading area | Asks a station for a place to load cargo |
+| aUEC | The game's money |
+| SHIELDS SHORT OF POWER | Some shield sides never fill. Give shields more power in the ship's power screen |
 | LOCK ON YOU | Someone is aiming a missile at you |
 | Decoys, noise | Countermeasures against missiles |
 | KLWE, S2 | A gun's maker and size |

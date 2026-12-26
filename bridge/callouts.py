@@ -51,7 +51,12 @@ class Callouts:
         self.foot = False
         self.oxygen, self.no_air_at = Low(0.25, 0.35), None
         self.banner: list | None = None  # [headline, more, level] in the top bar of every page; the red ones large on Combat
-        self.news: tuple = (-1e9, None)
+        self.news: tuple = (-1e9, None)  # (since when it is in view, the line)
+        self.news_seen: tuple = (None, 0.0)  # (that line, when it was new)
+        self.shown_at = 0.0
+        self.starved: set[str] = set()  # ships already told that their shields get too little power
+        self.health = Low(0.35, 0.5)
+        self.weak, self.weak_at = None, -1e9
         self.borders: dict = {}  # armistice and law: [the one that counts, a new one, since when]
         self.border_said, self.line, self.line_at, self.zone_told = -1e9, "", -1e9, ""  # a line about a border waits for its turn
         self.cut_at = -1e9  # when you last switched the engines or the power off on the panel
@@ -70,6 +75,9 @@ class Callouts:
         self.stopped: float | None = None  # when they went off, for whatever reason
         self.moving_at = self.fought_at = self.critical_at = -1e9
         self.lost: set[int] = set()  # the shield sides that are gone
+        self.filling = True  # shields that were just switched on start from nothing
+        self.hulls: list[tuple] = []  # (when, how much) over the last two seconds
+        self.blow: tuple = (-1e9, None)  # a big part of the hull gone at once
         self.sides, self.short, self.short_at = [], False, None  # some stop short of full: too little power
         self.still_bare = False  # switched off since a fight that is over
         self.had_shields, self.bare_at, self.bare = False, None, 0  # shields switched off in the air: 1 told, 2 told in a fight
@@ -152,19 +160,21 @@ class Callouts:
                 self.fought_at = now
             nav = d.get("mm") == "NAV"  # everything else counts as ready to fight: SCM, stealth, a tank without such modes
             if (c := self.changed("generators", d.get("so"))) and c[1]:  # just switched on: they charge from nothing
-                self.shields.said = self.shields_out.said = True
+                self.shields.said = self.shields_out.said = self.filling = True
                 self.mode_at = now
             if nav:
                 self.shields_out.said = False  # back from NAV with nothing left is worth saying again
             # Shields also fall when they are switched off or the ship goes to NAV: only a steady ship out of NAV counts.
             steady, level = not nav and now - self.mode_at > 5 and d.get("so") and d.get("sf"), d.get("sv") or 0
-            if steady:
+            if steady and not self.filling:
                 if self.shields_out.crossed(level, quiet):
                     self.shields.said = True
                     out += ["alarm", "shields_down"]
                 elif self.shields.crossed(level, quiet):
                     out.append("shields_low")
-            charging = d.get("ld") and now - self.fought_at > FIGHT  # parked and starting up: they fill from nothing
+            if level > 0.15 or now - self.fought_at < FIGHT:
+                self.filling = False
+            charging = (d.get("ld") or self.filling) and now - self.fought_at > FIGHT  # starting up is no alarm, also when you lift off early
             self.shields_gone = bool(steady) and not charging and level <= (0.15 if self.shields_gone else 0.02)
             # Some of the four sides. All four empty is SHIELDS DOWN, and four that are equal are only charging.
             sides, lost = d.get("sf") or [], set()
@@ -178,9 +188,10 @@ class Callouts:
             self.short_at = (self.short_at or now) if short else None
             self.sides = sides
             if self.short_at and now - self.short_at > 8:
-                if not self.short:
+                if not self.short and d.get("sh") not in self.starved:
+                    self.starved.add(d.get("sh"))
                     weak = [x for x in sides if x < 0.95]
-                    self.news = (now, ["SHIELDS SHORT OF POWER", f"{len(weak)} side{'s stop' if len(weak) > 1 else ' stops'} at {100 * min(weak):.0f}%", AMBER])
+                    self.news = (now, ["SHIELDS SHORT OF POWER", f"{len(weak)} side{'s stop' if len(weak) > 1 else ' stops'} at {100 * min(weak):.0f}%. Add shield power", AMBER])
                 self.short = True
             elif min(sides or [0]) >= 0.95:
                 self.short = False
@@ -205,11 +216,20 @@ class Callouts:
             if d.get("bc") and not nav and not d.get("gn") and not self.boost_said:  # a tone; the bar on Combat shows the rest
                 self.boost_said = True
                 out += [] if quiet else ["boost_low"]
+            hull = d.get("hu")
+            self.hulls = [(at, was) for at, was in self.hulls if now - at < 2] + ([] if hull is None else [(now, hull)])
+            if self.hulls and hull is not None and not quiet and (gone := max(was for _, was in self.hulls) - hull) >= 0.1:
+                if now - self.blow[0] > 5:
+                    if hull > self.critical.line:  # below that there is a worse alarm
+                        out.append("hull_damaged")
+                    self.hull.said = True
+                    self.blow = (now, None)
+                self.blow = (self.blow[0], [f"HULL {100 * hull:.0f}%", f"Lost {100 * gone:.0f}% at once", RED if hull < 0.3 else AMBER])
             if self.critical.crossed(d.get("hu"), quiet):
                 self.hull.said = True
                 self.critical_at = now
                 out += ["alarm", "hull_critical"]
-            elif self.hull.crossed(d.get("hu"), quiet):
+            elif self.hull.crossed(d.get("hu"), quiet) and "hull_damaged" not in out:
                 out.append("hull_damaged")
             if self.fuel.crossed(d.get("h2") if engines else None, quiet, now):  # reads empty while the engines are off
                 out.append("fuel_low")
@@ -238,6 +258,12 @@ class Callouts:
                 self.news = (now, [f"{off[0].upper()} OFF", "Its power is off", AMBER])
 
         self.at_borders(d, bool(ship), now, out)
+        health = d.get("hp") or [None, "-"]
+        hurt = d.get("a") and health[1] not in ("-", "0") and not d.get("dn")
+        if self.health.crossed(health[0] if hurt else None, False):
+            self.weak_at = now
+            out.append("alarm")
+        self.weak = ["HEALTH LOW", f"{health[1]}% left", RED] if hurt and self.health.said and now - self.weak_at < 10 else None
         self.show(d if ship else {}, now)
         if d.get("a"):
             if self.oxygen.crossed((d.get("o2") or [None])[0], (d.get("o2") or [0, "-"])[1] == "-"):
@@ -253,7 +279,7 @@ class Callouts:
         if (done := d.get("cf")) and done[0] != self.done:  # only sent for a few seconds after it happened
             self.done = done[0]
             out.append("contract_done")
-            self.news = (now, ["CONTRACT COMPLETE", done[1], GREEN])
+            self.news = (now, ["CONTRACT COMPLETE", done[1], GREEN] if done[2:] != [0] else ["CONTRACT CLOSED", done[1], AMBER])
         return out
 
     def at_borders(self, d: dict, ship: bool, now: float, out: list) -> None:
@@ -270,7 +296,8 @@ class Callouts:
         if zone:
             line = "zone_in" if zone[1] else "zone_out"
             calm = now - self.fought_at > 60  # no green sign of safety right after somebody shot at you
-            self.news = (now, ["ARMISTICE ZONE", "Do not fire here", GREEN if calm else AMBER] if zone[1] else ["LEFT THE ARMISTICE ZONE", "Weapons work again", AMBER])
+            if zone[1] and ship:  # leaving one is only said: the game shows it too, and too many lines teach you to look past them
+                self.news = (now, ["ARMISTICE ZONE", "Do not fire here", GREEN if calm else AMBER])
         if line:
             self.line, self.line_at = line, now
         busy = now - max(self.missile_at, self.lock_at) < 5
@@ -284,6 +311,9 @@ class Callouts:
     def show(self, d: dict, now: float) -> None:
         """The one thing to look at now, worst first."""
         self.banner = None
+        passed, self.shown_at = now - self.shown_at, now
+        if self.news[1] is not self.news_seen[0]:
+            self.news_seen = (self.news[1], now)
         if now - self.missile_at < LINGER:
             do = "" if "cd" not in d or d.get("gn") else ": NO DECOYS" if d["cd"] == "0" else ": DROP DECOYS"
             self.banner = ["MISSILE" + do, f"Decoys {d.get('cd', '-')}     Noise {d.get('cn', '-')}", RED + 4]
@@ -303,7 +333,17 @@ class Callouts:
         elif self.lost:  # every one of them: turning one away could show them another
             names = [SIDES[i] for i in sorted(self.lost)]
             self.banner = [" + ".join(names) + (" DOWN" if len(names) > 1 else " SHIELD DOWN"), "Turn " + ("those sides" if len(names) > 1 else "that side") + " away from them", RED]
+        elif self.weak:
+            self.banner = self.weak
+        elif now - self.blow[0] < 5 and self.blow[1]:
+            self.banner = self.blow[1]
         elif now - self.news[0] < NEWS:
             self.banner = self.news[1]
+        elif self.engines_out is not None and (d.get("ar") == 2 or now - self.moving_at < 10):  # still dead: a calm line until they run, you land or you leave the seat
+            hull = f", hull {100 * d['hu']:.0f}%" if "hu" in d else ""
+            self.banner = ["NO ENGINES" if d.get("pw") else "NO POWER", ("The pilot has to restart it" if d.get("gn") else "Tap Engines" if d.get("pw") else "Tap Power, then Engines") + hull, AMBER]
         elif self.still_bare:  # until they are on, or you land or leave in NAV
             self.banner = ["SHIELDS OFF", "Tap Shields to switch them on", AMBER]
+        # A line of news that something more urgent covers waits for its turn, but not for ever.
+        if self.banner is not self.news[1] and now - self.news[0] < NEWS and now - self.news_seen[1] < 60:
+            self.news = (self.news[0] + passed, self.news[1])

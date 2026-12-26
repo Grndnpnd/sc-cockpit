@@ -144,7 +144,8 @@ class Earnings:
                 continue
             awards = [0, 0]
             money = self.paid(e) if e["what"] == "complete" else 0
-            out.append((e["at"], f"{e['what']}{f' +{money:,}' if money else ''}: {e['title']}"))
+            unpaid = e["what"] == "complete" and not money and self.last - e["at"] > PAID[1]
+            out.append((e["at"], f"{e['what']}{f' +{money:,}' if money else ', no pay seen' if unpaid else ''}: {e['title']}"))
         return out
 
     def summary(self) -> dict:

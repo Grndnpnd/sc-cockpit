@@ -187,7 +187,7 @@ def quantum(ship: dict, fuel, mode: str) -> list:
     if drive == "aligning":
         return ["LINING UP", 1]
     if not (ship.get("power") or {}).get("engines"):  # the game sends no quantum fuel then, as if there were no drive
-        return ["START THE ENGINES", 0]
+        return ["START THE ENGINES" if (ship.get("power") or {}).get("powerplants") else "SWITCH POWER ON", 0]
     if not travel or fuel is None:
         return ["NO QUANTUM DRIVE", 0]
     if tail((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") != "navigation":
@@ -526,7 +526,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
     if contract.get("title"):
         done, total = int(contract.get("objectives_completed") or 0), int(contract.get("objectives_total") or 0)
         out["ct"], out["cp"] = plain(contract["title"]), [done, total]
-        out["co"] = plain((contract.get("current_objective") or {}).get("text"))
+        out["co"] = re.sub(r":?\s*%\w+", "", plain((contract.get("current_objective") or {}).get("text")))  # "Waves Defeated: %ls" was sent
         out["cg"] = f"{plain(contract.get('giver_name'))}   {done} of {total} objectives done".strip()
         if contract.get("ends_at_unix_ms"):
             out["ce"] = max(0, round(int(contract["ends_at_unix_ms"]) / 1000 - time.time()))
@@ -544,10 +544,15 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
                      ["CRIMESTAT", str(crime), RED if crime >= 3 else AMBER if crime else OFF]]
     happened = [(e["t"] / 1000, tail(e["type"], "ACTOR_")) for e in snap["events"][:5]] + list((money or {}).get("lines", ()))
     out["ev"] = [time.strftime("%H:%M:%S   ", time.localtime(at)) + plain(text) for at, text in sorted(happened, key=lambda e: -e[0])[:5]]
-    if (last := (money or {}).get("finished")) and 1.5 < snap["server_time"] - last["at"] < 15:  # by then it has paid
-        out["cf"] = [last["at"], (f"+{last['paid']:,} aUEC   " if last["paid"] else "") + plain(last["title"])]
+    if (last := (money or {}).get("finished")) and (1.5 if last["paid"] else 7) < snap["server_time"] - last["at"] < 20:  # by then it has paid
+        out["cf"] = [last["at"], (f"+{last['paid']:,} aUEC   " if last["paid"] else "No payout seen   ") + plain(last["title"]), last["paid"]]
     if boom := snap.get("boom"):  # [seconds since you started it, how long this ship takes or 0 if not known yet]
-        out["sdn"] = [int(snap["server_time"] - boom[0]), int(snap.get("fuse") or 0)] if seat_of(st) == (boom[1] or "?") else None
+        since, takes = int(snap["server_time"] - boom[0]), int(snap.get("fuse") or 0)
+        out["sdn"] = [since, takes] if seat_of(st) == (boom[1] or "?") else None
+        out["sdt"] = [f"SELF DESTRUCT  {max(0, takes - since) if takes else since}{'' if takes else ' s ago'}",
+                      "Unless you stopped it with a key" if out["sdn"] else "Get away from the ship", RED + 4]
+    elif snap["server_time"] - (snap.get("boom_off") or 0) < 10:
+        out["sdt"] = ["SELF DESTRUCT STOPPED?", "Check the game's own countdown", AMBER]
 
     # button lights
     def on(key):
@@ -587,9 +592,11 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
 def warn(values: dict, callouts: Callouts, session: dict | None = None) -> None:
     """Adds the warning to show, if any."""
     if session is not None:  # only firmware that knows a red button still switches it on with one tap
-        session["engines_out"] = bool(session.get("units")) and (callouts.banner or [""])[0] == "ENGINES OUT"
+        session["engines_out"] = bool(session.get("units")) and (callouts.banner or [""])[0] in ("ENGINES OUT", "NO ENGINES", "NO POWER")
     if callouts.banner:
         values["wa"] = callouts.banner
+    if values.get("sdt"):  # while you run for the door, or when the big page is put away
+        values["wa"] = values.pop("sdt")
 
 
 @functools.lru_cache(maxsize=64)
@@ -741,9 +748,20 @@ def money_message(earnings) -> dict:
                   for at, what, change, times in some["rows"]]}
 
 
+# The panel turns letters into sounds by rule and gets these wrong. Spelled like this it hears them.
+SOUNDS_LIKE = {"A T C": "EIGHTY SEE", "V TOL": "VEE TALL", "A": "UH", "AREA": "AIRY UH", "LIMITER": "LIMIT ER", "DECOUPLED": "DEE COUPLED"}
+
+
+def as_heard(say: str) -> str:
+    say = re.sub(r"[^A-Z ]", "", plain(say).upper())
+    for word, sounds in SOUNDS_LIKE.items():
+        say = re.sub(rf"\b{word}\b", sounds, say)
+    return say
+
+
 def voice_messages(commands: list[dict]) -> list[dict]:
     """Every phrase with its command's number; the panel answers with the number it heard."""
-    rows = [[i, re.sub(r"[^A-Z ]", "", plain(say).upper())] for i, c in enumerate(commands) for say in c["say"]]
+    rows = [[i, as_heard(say)] for i, c in enumerate(commands) for say in c["say"]]
     listed = "\n".join(plain(" / ".join(c["say"])) for c in commands)
     return ([{"t": "v0"}] + [{"t": "v", "l": rows[i:i + 40]} for i in range(0, len(rows), 40)] + [{"t": "v1", "l": listed}])
 
@@ -778,7 +796,8 @@ class SerialPanel:
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
         self.shown_tabs: set[int] = set()
         self.sent_money: tuple | None = None
-        self.last_ship = ""
+        self.last_ship = self.last_name = ""
+        self.aboard = self.wrecked = 0.0
         self.game_clock, self.ticked = None, time.monotonic()  # the clock in the last frame, and when it last moved
         self.played, self.was_live = time.monotonic(), False  # when there was last something to show
         self.lock = threading.Lock()  # pyserial breaks if two threads write at once
@@ -904,7 +923,11 @@ class SerialPanel:
         a ship blows up that way, and only then can the panel count down instead of up."""
         boom, ship = self.hub.boom, (snap["state"].get("vehicle") or {}).get("state") or {}
         if ship.get("class_name"):
-            self.last_ship = ship["class_name"]
+            self.last_ship, self.last_name, self.aboard = ship["class_name"], plain(ship.get("name")), snap["server_time"]
+        for when, vehicle, _ in self.hub.contracts.wrecks[-3:]:
+            if self.last_ship and vehicle.startswith(self.last_ship) and -5 < when - self.aboard < 300 and when > self.wrecked + 1:
+                self.wrecked = when
+                self.hub.contracts.events.append({"at": when, "what": "lost", "title": self.last_name})
         if not boom:
             return
         for when, vehicle, reason in self.hub.contracts.wrecks[-3:]:

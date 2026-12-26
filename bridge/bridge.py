@@ -105,6 +105,7 @@ class Hub:
         self.helmet = HelmetLog(None)
         self.contracts = Contracts()
         self.earnings = Earnings(self.contracts)
+        self.boom_off = 0.0  # when it was stopped from here
         self.boom: tuple[float, str] | None = None  # (since when, seat) of a self-destruct started from here
         self.keeping: asyncio.Task | None = None
         self.pressed, self.stepped = 0, 0.0
@@ -219,6 +220,7 @@ class Hub:
             "helmet": self.helmet_state(),
             "down": self.down,
             "boom": self.boom,
+            "boom_off": self.boom_off,
             "money": self.earnings.summary(),
         }
 
@@ -255,6 +257,7 @@ class Hub:
                 self.keeping = asyncio.create_task(self.keep_vtol())
             elif name == "v_self_destruct":  # the same action stops it
                 me = (self.state["actor"] or {}).get("state") or {}
+                self.boom_off = time.time() if self.boom else 0.0
                 self.boom = None if self.boom else (time.time(), me.get("seat_name") or "")
         return result
 

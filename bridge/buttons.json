@@ -193,7 +193,8 @@
   },
   "swap": {
     "seated": {
-      "toggle_flashlight": {"action": "v_self_destruct", "label": "Destruct", "icon": "alert"}
+      "toggle_flashlight": {"action": "pc_pit_inventory", "label": "Inventory", "icon": "bag-personal"},
+      "pc_pit_inventory": {"action": "v_self_destruct", "label": "Destruct", "icon": "alert"}
     },
     "spindles": {"action": "v_transform_cycle", "label": "Spindles", "icon": "arrow-expand-horizontal", "lamp": "wings"},
     "wings": {"action": "v_transform_cycle", "label": "Wings", "icon": "arrow-expand-horizontal", "lamp": "wings"},
@@ -245,7 +246,7 @@
     {"say": ["mining mode", "switch to mining"], "action": "v_set_mining_mode"},
     {"say": ["salvage mode", "switch to salvage"], "action": "v_set_salvage_mode"},
     {"say": ["shields on", "raise shields", "shields up"], "action": "v_power_set_shields_on"},
-    {"say": ["arm weapons", "weapons on"], "action": "v_power_set_weapons_on"},
+    {"say": ["arm weapons"], "action": "v_power_set_weapons_on"},
     {"say": ["lock gimbals", "lock the gimbals"], "action": "v_weapon_gimbals_state_set_locked"},
     {"say": ["unlock gimbals", "unlock the gimbals"], "action": "v_weapon_gimbals_state_set_unlocked"},
     {"say": ["staggered fire on"], "action": "v_weapon_staggered_fire_on"},
@@ -263,8 +264,8 @@
     {"say": ["flashlight", "toggle flashlight"], "action": "toggle_flashlight"},
     {"say": ["open map", "open the map", "open star map"], "action": "v_starmap"},
     {"say": ["salute", "give a salute"], "action": "emote_salute"},
-    {"say": ["wave hello", "say hello", "wave at them", "give a wave", "say hi"], "action": "emote_wave"},
-    {"say": ["start dancing", "do a dance", "dance for me"], "action": "emote_dance"},
+    {"say": ["wave hello", "wave at them", "give a wave", "say hi"], "action": "emote_wave"},
+    {"say": ["start dancing", "do a dance"], "action": "emote_dance"},
     {"say": ["show flight", "flight page"], "page": "flight"},
     {"say": ["show ship", "ship page", "show my ship"], "page": "ship"},
     {"say": ["show pilot", "pilot page"], "page": "pilot"},

@@ -187,7 +187,8 @@ class Tabs:
         was_nav, self.nav = self.nav, word((ship.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_") == "navigation"
         fighting = bool(ship) and not self.nav and drive not in ("aligning", "traveling")
         leaving = self.nav and not was_nav and now - max(self.fought, self.busy_at) < QUIET
-        if hit or shot or self.shot_at is not None:
+        near = self.came and not self.nav and lamps.get("radr", "").startswith("major")  # red with enemies around you (seen 12-25)
+        if hit or shot or self.shot_at is not None or near:
             self.busy_at = now
         if hit:
             self.due |= (missile and now - self.missile_at > 2) or (fighting and now - self.fought > QUIET)

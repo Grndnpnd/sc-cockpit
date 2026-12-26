@@ -16,11 +16,13 @@ Screens show made-up flight data.
 ## Features
 
 - **Tabs follow the game.** Flight, Ship, Combat, Turret, Scan and Pilot open and close with your seat, mode and situation.
+  New to the game? See the [glossary](docs/GLOSSARY.md).
 - **254 ship pictures** with shields, hull, doors, gear, lights and engines. Tap a part to switch it.
 - **Buttons fit the ship:** mining, salvage, refuelling, cargo, combat, ground vehicles.
 - **Warnings** for missile locks, missiles, shields, hull and engines, on every page.
 - **Pilot page:** vitals, helmet, contract, events, and aUEC earned per session and per hour.
-- **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud.
+- **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud. Turn
+  it on under the gear, Voice commands; the panel lists every phrase there.
 - **Second tap** for anything dangerous: eject, self-destruct, jettison, engines or power off.
 
 ## Requirements
@@ -31,13 +33,13 @@ Screens show made-up flight data.
 ## Install
 
 1. Download or clone this repository.
-2. In its folder, run:
+2. In its folder, right-click, choose **Open in Terminal**, and run:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File setup.ps1
    ```
 
-   If it can't find the game, set `$env:SC_LIVE_DIR = "D:\Games\StarCitizen\LIVE"` first.
+   It takes a few minutes and ends with "Ready." If it can't find the game, set `$env:SC_LIVE_DIR = "D:\Games\StarCitizen\LIVE"` first.
 3. [Flash the panel](docs/FLASHING.md).
 4. In the game's Options, turn on **Game Telemetry** and **Trigger Actions**.
 5. Run `start.bat`. Use `start.bat --mock` to try it without the game.

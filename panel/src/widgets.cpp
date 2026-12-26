@@ -193,10 +193,11 @@ static void onButton(lv_event_t *e) {
     b->armedAt = millis();
     soundPlay("arm");
     bool cut = b->flags & FLAG_QUIET;  // power, engines, shields, weapons: say that the next tap switches it off
-    lv_label_set_text(b->text, b->look == LOOK_ICON ? cut ? "SWITCH OFF?" : "TAP AGAIN" : cut ? "TAP AGAIN TO\nSWITCH OFF" : "TAP AGAIN\nTO CONFIRM");
+    lv_label_set_text(b->text, b->look == LOOK_ICON ? cut ? "SWITCH OFF?" : b->name == "v_self_destruct" ? "BLOW UP?" : "TAP AGAIN" : b->title == "STOP" ? "TAP AGAIN\nTO STOP" : cut ? "TAP AGAIN TO\nSWITCH OFF" : "TAP AGAIN\nTO CONFIRM");
     lv_obj_set_style_bg_color(b->o, C(0x7A1414), 0);
     return;
   }
+  if (s_armed == b && !(b->flags & FLAG_QUIET) && millis() - b->armedAt < (b->name == "v_self_destruct" ? 600 : 250)) return;  // an impatient double tap is not a yes
   buttonsDisarm();
   uint32_t held = millis() - b->pressedAt;
   press(b->name.c_str(), (b->flags & FLAG_HOLD) && held > 300 ? min<uint32_t>(held, 5000) : 0);

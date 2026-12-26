@@ -37,6 +37,8 @@ static Tape s_tape;
 static Tank s_h2, s_qt;
 static Graph s_altGraph, s_gGraph;
 static Glide s_alt, s_g;
+static lv_obj_t *s_shape, *s_shapeBar[2];  // shields and hull on Flight, where the altitude graph has nothing to show in space
+static Text s_shapeText[2];
 static bool s_away;  // in space: no ground below to measure from
 static Text s_altTitle, s_altText, s_vsText, s_vsIcon, s_gText, s_gPeak, s_qtState, s_qtDest, s_qtEta;
 static Warp s_warp, s_space;
@@ -289,6 +291,13 @@ static void buildFlight(lv_obj_t *p) {
   s_vsText.o = label(a, 198, 33, 82, &ox20, TEXT, "-", LV_TEXT_ALIGN_RIGHT);
   s_altGraph.minSpan = 20;
   s_altGraph.make(a, 8, 74, 274, 106);
+  s_shape = box(a, 8, 74, 274, 106, PANEL);
+  for (int i = 0; i < 2; i++) {
+    label(s_shape, 4, 8 + i * 48, 120, &ox14, MUTED, i ? "HULL" : "SHIELDS");
+    s_shapeText[i].o = label(s_shape, 150, 2 + i * 48, 122, &ox20, WHITE, "-", LV_TEXT_ALIGN_RIGHT);
+    s_shapeBar[i] = box(box(s_shape, 4, 30 + i * 48, 268, 8, TRACK, 3), 0, 0, 1, 8, GREEN, 3);
+  }
+  hide(s_shape, true);
 
   lv_obj_t *g = card(p, 8, 206, 292, 188, "G FORCE");
   s_gText.o = label(g, 12, 28, 90, &ox30, WHITE, "-");
@@ -925,16 +934,18 @@ static void setCombat(JsonObjectConst s, bool ship) {
   for (int i = 0; i < s_faces; i++) weak = min(weak, s_face[i].target), all += s_face[i].target;
   if (s_faces > 1) shield = min(shield, all / s_faces);
   snprintf(t, sizeof t, "%d%%", (int)(shield * 100 + 0.01f));
-  for (Text *x : {&s_shield2, &s_tile[4]}) {
+  for (Text *x : {&s_shield2, &s_tile[4], &s_shapeText[0]}) {
     x->set(shielded ? t : "-");
     x->tint(!shielded || (shield <= 0 && !charged) ? DIM : weak < 0.15f ? RED : weak < 0.92f ? AMBER : WHITE);
   }
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
-  for (Text *x : {&s_hull2, &s_tile[3]}) {
+  for (Text *x : {&s_hull2, &s_tile[3], &s_shapeText[1]}) {
     x->set(known ? t : "-");
     x->tint(!known ? DIM : hull < 0.3f ? RED : hull < 0.6f ? AMBER : WHITE);
   }
-  fill(s_hullBar, known ? hull : 0, hull < 0.3f ? RED : hull < 0.6f ? AMBER : GREEN);
+  for (lv_obj_t *bar : {s_hullBar, s_shapeBar[1]}) fill(bar, known ? hull : 0, hull < 0.3f ? RED : hull < 0.6f ? AMBER : GREEN);
+  fill(s_shapeBar[0], shielded ? shield : 0, weak < 0.15f ? RED : weak < 0.92f ? AMBER : GREEN);
+  hide(s_shape, !(s_away && ship));
   fill(s_boostBar, s_dial.boost.target, s_dial.boost.target < 0.3f ? RED : s_dial.boosting ? AMBER : GREEN);
   s_decoy2.set(s["cd"] | "-");
   s_noise2.set(s["cn"] | "-");
@@ -1022,9 +1033,8 @@ static void setAlert(JsonArrayConst a) {
     int x = big ? 156 : 300, w = s_tabsX - 8 - x;
     lv_obj_set_x(s_alert, x);
     for (lv_obj_t *o : {s_alert, s_alertTop.o, s_alertSub.o}) lv_obj_set_width(o, o == s_alert ? w : w - 4);
-    lv_obj_set_style_text_font(s_alertTop.o, big ? &ox30 : &ox16, 0);
-    lv_obj_set_y(s_alertTop.o, big ? 4 : 2);
-    hide(s_alertSub.o, big);
+    lv_obj_set_style_text_font(s_alertTop.o, big ? &ox20 : &ox16, 0);
+    lv_obj_set_y(s_alertTop.o, big ? -1 : 2);
     lv_obj_set_style_bg_color(s_alert, C(big ? 0x7A1414 : (level & 3) == 2 ? 0x3A2A08 : 0x0B1E14), 0);
     lv_obj_set_style_border_color(s_alert, C(big ? RED : (level & 3) == 2 ? AMBER : 0x24633E), 0);
     s_alertTop.tint(big ? WHITE : (level & 3) == 2 ? AMBER : GREEN);
@@ -1036,7 +1046,6 @@ static void setAlert(JsonArrayConst a) {
 void uiState(JsonObjectConst s) {
   if (!uiOnline()) lv_screen_load(s_online);
   setAccent(s["ac"] | 0x3FD0E6);
-  uiBoom(s["sdn"]);
   static int linkLevel = -1, seat = -1;
   int lc = s["lc"] | 0;
   if (lc != linkLevel) {
@@ -1081,6 +1090,7 @@ void uiState(JsonObjectConst s) {
   }
   layTop();
   setAlert(s["wa"]);
+  uiBoom(s["sdn"]);
   seat = ship;
   s_role.set(s["ro"] | "");
 
@@ -1119,6 +1129,8 @@ void uiListening(bool on) {
   if (on) toast("Listening...", AMBER, AMBER, 8000);
   else s_toastFor = 0;
 }
+
+void uiToastUp() { lv_obj_set_y(s_toast, 4); lv_obj_move_foreground(s_toast); }
 
 void uiResult(bool ok, const char *text) {
   toast(text, ok ? GREEN : RED, ok ? 0x1D4A2E : RED, 2000);

@@ -28,6 +28,7 @@ void uiMoneyBegin(lv_obj_t *page);
 void uiMoneyOpen(bool open);
 void uiMoney(JsonObjectConst m);                               // "mny": what you made this session
 void uiBoomBegin(lv_obj_t *screen);
+void uiToastUp();                                             // moves a message out of the way of that page
 void uiBoom(JsonArrayConst a);                                 // a self-destruct started from here
 void uiBoomHide();
 void uiBoomTick();

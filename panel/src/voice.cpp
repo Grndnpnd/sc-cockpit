@@ -20,7 +20,7 @@ extern "C" {
 
 static const int PIN_CLOCK = 24, PIN_DATA = 26, RATE = 16000, FRAME = 512;  // a frame is 32 ms
 static const float SURE = 0.12f;  // measured with five voices: see docs/DEVELOPMENT.md
-static volatile float s_wakeAt = 0.60f;
+static volatile float s_wakeAt = 0.50f;
 static volatile bool s_wakeChanged;
 static const int LISTEN_MS = 5760;
 // You may say it in one breath, but "Computer" is only recognised when it is over. So the last 1.4 s is kept and
