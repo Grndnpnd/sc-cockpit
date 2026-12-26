@@ -237,7 +237,7 @@ bool boardBegin() {
   touchBegin();
   s_bus = xSemaphoreCreateMutex();
   s_touchLock = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(touchTask, "touch", 4096, nullptr, 3, nullptr, 0);
+  xTaskCreatePinnedToCore(touchTask, "touch", 4096, nullptr, 5, nullptr, 0);  // above the voice commands (4), or taps get lost while they listen
 
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });

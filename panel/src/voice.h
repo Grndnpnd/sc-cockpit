@@ -16,6 +16,7 @@ void voicePhrases(std::vector<VoicePhrase> &&list);
 VoiceState voiceState();
 bool voiceEvent(VoiceEvent &e);  // the next thing that happened, if any
 void voiceWakeAt(float sure);  // for testing: how sure it must be of "Computer"
+void voicePause(bool on);  // without a game there is nothing to command: do not even listen for "Computer"
 void voiceRecord(int16_t *to, size_t n);            // for testing: the microphone as it is, also while a sound plays
 bool voiceRecorded();
 void voiceClip(const int16_t *samples, size_t n);    // for testing: 16 kHz sound to hear once in place of the microphone; keep it until done

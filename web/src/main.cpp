@@ -12,7 +12,7 @@
 #include "ui.h"
 
 #define EXPORT(name) __attribute__((export_name(#name))) extern "C"
-static const char *VERSION = "0.6.1";
+static const char *VERSION = "0.6.2";
 static const int W = 1024, H = 600;
 static const uint32_t OFFLINE_MS = 3000, DIM_MS = 120000;
 
@@ -141,7 +141,7 @@ EXPORT(frame) int frame(uint32_t ms) {  // returns 0 with a game to show, 1 when
   g_ms = max(g_ms, ms);
   int was = away;
   away = s_lastState && g_ms - s_lastState <= OFFLINE_MS ? 0 : s_lastIdle && g_ms - s_lastIdle <= OFFLINE_MS ? 1 : 2;
-  if (away != was && away != 1) soundPlay(away ? "link_down" : "link_up");
+  if (!away != !was) soundPlay(away ? "link_down" : "link_up");  // nothing else makes a sound on the idle page
   if (away == 1) uiOffline(s_idle.c_str());
   else if (away == 2 && was != 2) uiOffline("Lost the bridge. Start it on the PC.");
   if (lv_display_get_inactive_time(nullptr) > DIM_MS) uiSettings(false);

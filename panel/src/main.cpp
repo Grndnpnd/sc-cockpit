@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.6.1";
+static const char *VERSION = "0.6.2";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -309,7 +309,10 @@ void loop() {
   int was = away;
   away = s_lastState && quiet <= OFFLINE_MS ? 0 : s_lastIdle && millis() - s_lastIdle <= OFFLINE_MS ? 1 : 2;
   bool offline = away > 0;
-  if (away != was && away != 1) soundPlay(offline ? "link_down" : "link_up");
+  if (!offline != !was) {  // nothing else makes a sound on the idle page
+    soundPlay(offline ? "link_down" : "link_up");
+    voicePause(offline);
+  }
   if (away == 1) uiOffline(s_idle.c_str());
   else if (away == 2 && was != 2) uiOffline("Lost the bridge. Start it on the PC.");
   listen(offline);

@@ -24,6 +24,7 @@ static const int PIN_CLOCK = 24, PIN_DATA = 26, RATE = 16000, FRAME = 512;  // a
 static const float SURE = 0.12f;  // measured with five voices: see docs/DEVELOPMENT.md
 static volatile float s_wakeAt = 0.50f;
 static volatile bool s_wakeChanged;
+static volatile bool s_paused = true;  // until there is a game
 static const int LISTEN_MS = 5760, LISTEN_PRIORITY = 4;
 // You may say it in one breath, but "Computer" is only recognised when it is over. So the last 1.4 s is kept and
 // played to the command model again, which knows every phrase both with and without "Computer" in front.
@@ -121,7 +122,7 @@ static void listener(void *) {
       continue;
     }
     floor = loud < floor ? loud * 0.2f + floor * 0.8f : floor * 1.004f + 1e-6f;
-    if (r->wakeup_state != WAKENET_DETECTED || !g_set.voice) continue;
+    if (r->wakeup_state != WAKENET_DETECTED || !g_set.voice || s_paused) continue;
     s_listening = true;
     answered = false;
     quiet = 0;
@@ -214,6 +215,7 @@ void voicePhrases(std::vector<VoicePhrase> &&list) {
 }
 
 void voiceWakeAt(float sure) { s_wakeAt = sure; s_wakeChanged = s_afeData; }
+void voicePause(bool on) { s_paused = on; }
 VoiceState voiceState() { return s_state; }
 bool voiceEvent(VoiceEvent &e) { return xQueueReceive(s_events, &e, 0); }
 void voiceRecord(int16_t *to, size_t n) { s_recLeft = 0; s_rec = to; s_recLeft = n; }

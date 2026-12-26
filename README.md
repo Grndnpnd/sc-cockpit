@@ -78,7 +78,8 @@ never reports the doors as locked.
 ## Privacy
 
 Data stays between your PC and your screens. The panel's Wi-Fi is encrypted. Tablets and phones use plain HTTP on your home
-network: others on it could read the flight data, but can't press buttons without the screen's key. The microphone is off until you turn on voice commands. The
+network: others on it could read the flight data, but can't press buttons without the screen's key. The microphone is off until you turn on voice commands. The panel listens
+only while the game is connected. The
 bridge reads the telemetry passphrase and `Game.log` from your game folder and sends them nowhere. The Wi-Fi password is stored
 unencrypted on the panel.
 
