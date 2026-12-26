@@ -19,9 +19,11 @@ You don't need one: the panel runs from the USB cable. With one it also works wi
 
 - **Type:** one 3.7 V lithium polymer cell with its own protection circuit and a **PH 2.0 mm** 2-pin plug. A smaller 1.25 mm
   plug doesn't fit.
-- **Size:** the bay in the base of the case takes a cell of up to 110 × 60 × 12 mm, but **we don't recommend one that big**.
-  We tried it, and the board charges it very slowly, even with the panel switched off. A smaller cell fills sooner; pad it so it
-  can't slide around. We haven't tested a smaller one yet.
+- **Capacity: about 5000 mAh.** That should run the panel for a few hours and charge overnight, in roughly 10 to 12 hours with
+  the panel switched off. The board charges at only about half an amp, so a bigger battery takes much longer: we tried one that
+  fills the whole bay and don't recommend it. These times are worked out from the board's parts; we haven't tested a 5000 mAh
+  cell yet.
+- **Size:** at most 110 × 60 × 12 mm, the size of the bay in the base of the case. Pad a smaller cell so it can't slide around.
 - **Socket:** of the two sockets at the USB end of the board's bottom edge, the **inner** one is for the battery. The other is
   for a speaker.
 - **Check plus and minus first.** Sellers wire these plugs both ways round. Compare the wires with the + and − printed on the
