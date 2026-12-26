@@ -789,6 +789,7 @@ class SerialPanel:
         self.session: dict = {"memory": self.memory}
         self.link: UsbLink | WifiLink | None = None
         self.ready = self.reading = False
+        self.afresh = False  # the panel has just started: send it everything again
         self.key = panel_link.shared_key()
         self.deaf: dict[str, float] = {}  # ports where nothing answered, and until when to leave them alone
         self.callouts, self.can_talk = Callouts(), False  # sounds and voice commands came with firmware 0.5
@@ -848,9 +849,7 @@ class SerialPanel:
                 if not self.ready:  # it answers with another hello, which has the new key's name
                     print("[panel] pairing it with this PC, for use over Wi-Fi", flush=True)
                     await asyncio.to_thread(self.write, {"t": "pair", "k": self.key.hex()})
-            self.sent_money = None
-            self.sent_extra, self.sent_groups = {}, None  # fresh boot: send everything again
-            self.ready, self.sent_actions, self.sent_tools, self.sent_ship = True, None, None, None
+            self.ready = self.afresh = True
             if msg.get("fw") == "0.5.1":  # its Sleep holds the powered screen in reset, which left one with a ghost image
                 print("[panel] WARNING: do not use Sleep on this panel, it can damage the screen. Flash it again: docs/FLASHING.md", flush=True)
                 await asyncio.to_thread(self.write, {"t": "r", "ok": False, "m": "Do not use Sleep: update this panel"})
@@ -1005,6 +1004,10 @@ class SerialPanel:
                     asked = time.time()
                     await asyncio.to_thread(self.write, {"t": "hi"})
                 continue
+            if self.afresh:  # here and not when it says hello, which can be halfway through the lines below
+                self.afresh = False
+                self.sent_actions = self.sent_tools = self.sent_groups = self.sent_ship = self.sent_money = None
+                self.sent_extra = {}
             snap = with_spindles(self.hub.snapshot(), self.memory)
             self.fuse(snap)
             resting = self.resting(snap)
