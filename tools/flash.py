@@ -76,7 +76,7 @@ def main():
             done = esptool(port, "write-flash", *parts, *([] if same else voice))
     if done:
         sys.exit("\nThat did not finish. It is safe to run it again.")
-    print("\nThe panel has this firmware." if args.verify else "\nDone. The panel restarts and shows the starfield.")
+    print("\nThe panel has this firmware." if args.verify else "\nDone. The panel restarts by itself.")
 
 
 if __name__ == "__main__":

@@ -1,11 +1,6 @@
 # The case
 
-Four printed parts that hold the panel at a 25° lean, about 180 mm tall. The keys around the screen are for looks: the
-touch screen does the work.
-
-> **Printed, and it fits.** If you downloaded files before December 25, 2026, get the front and the shell again. The front has
-> lettering that prints cleanly, and the shell has a new back: you can now reach the power switch. Everything else still fits.
-> Print the front first and lay it on your panel before you print the rest.
+Four printed parts that hold the panel at a 25° lean, about 180 mm tall. The keys around the screen are decoration.
 
 | Back | Parts |
 |---|---|
@@ -29,12 +24,11 @@ touch screen does the work.
 Settings: 0.4 mm nozzle, 0.2 mm layers, 3 walls, 15% grid infill, **no supports**. Print each part the way it lies in the
 file. The front is 246 mm wide.
 
-**Check the front first.** Lay it on the panel with the USB ports on the left. You should see the whole picture, with an
-even gap around it.
+**Print the front first** and lay it on the panel, USB ports on the left. The whole picture should be visible with an even gap.
 
-## Put it together
+## Assemble
 
-You need 20 screws (M2.6 × 10 mm self-tapping, pan head). They cut their own thread, so stop when they are snug.
+You need 20 screws (M2.6 × 10 mm self-tapping, pan head). Stop when they are snug.
 
 1. Screw the shell to the stand, from inside the shell (6 screws).
 2. Lay the panel on the four posts in the shell, glass towards you and USB ports on the left. Screw it down (4 screws).
@@ -44,15 +38,13 @@ You need 20 screws (M2.6 × 10 mm self-tapping, pan head). They cut their own th
 
 On the back:
 
-- **ON / OFF** is the panel's own power switch, at the bottom of the dish: up is on, towards the USB ports is off. Switched off
-  with USB plugged in, the panel is off but an optional battery still charges.
+- **ON / OFF** is the power switch: up is on. When off with USB plugged in, a battery still charges.
 - **PC** and **USB2** point to the two USB ports.
 - **BOOT** and **RESET** are pinholes for a paper clip.
 
-The bay in the base, and the slot between it and the shell, are for an [optional battery](../BOM.md#optional-a-battery).
-Without one, leave them empty. For a heavier stand, fill the bay with something that can't rattle or conduct, such as a bag of sand.
+The bay in the base is for an [optional battery](../BOM.md#optional-a-battery).
 
-## Change it
+## Modify
 
 `source/build_mfd.py` builds every part in Blender 5.2, with all sizes at the top (`LEAN` is the lean angle). It checks the
 parts against the panel's dimensions in `source/ref/board_boxes.json` and writes new files to `source/stl/`.
