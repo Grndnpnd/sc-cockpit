@@ -192,6 +192,9 @@
     "limiter": {"action": "v_ifcs_speed_limiter_toggle", "label": "Limiter", "icon": "gauge", "lamp": "limiter"}
   },
   "swap": {
+    "seated": {
+      "toggle_flashlight": {"action": "v_self_destruct", "label": "Destruct", "icon": "alert"}
+    },
     "spindles": {"action": "v_transform_cycle", "label": "Spindles", "icon": "arrow-expand-horizontal", "lamp": "wings"},
     "wings": {"action": "v_transform_cycle", "label": "Wings", "icon": "arrow-expand-horizontal", "lamp": "wings"},
     "no_vtol": {"action": "v_ifcs_gravity_compensation_toggle", "label": "Gravity comp", "icon": "earth", "lamp": "gravcomp"},
@@ -227,7 +230,9 @@
     {"say": ["v tol off", "turn off v tol"], "action": "v_vtol_off"},
     {"say": ["spindles out", "open the spindles", "extend the spindles"], "action": "v_transform_deploy"},
     {"say": ["spindles in", "close the spindles", "retract the spindles"], "action": "v_transform_retract"},
-    {"say": ["request landing", "request takeoff", "call a t c", "contact a t c", "call the tower", "call tower", "contact tower", "permission to land"], "action": "v_atc_request"},
+    {"say": ["request takeoff", "permission to take off"], "action": "v_atc_request"},
+    {"say": ["request landing", "permission to land"], "action": "v_atc_request"},
+    {"say": ["call a t c", "contact a t c", "call the tower", "call tower", "contact tower"], "action": "v_atc_request"},
     {"say": ["loading area", "find me a loading area"], "action": "v_atc_loading_area_request"},
     {"say": ["flight ready", "start the ship", "start up the ship"], "action": "v_flightready"},
     {"say": ["nav mode", "switch to nav", "navigation mode"], "action": "v_master_mode_set_nav"},
@@ -258,8 +263,8 @@
     {"say": ["flashlight", "toggle flashlight"], "action": "toggle_flashlight"},
     {"say": ["open map", "open the map", "open star map"], "action": "v_starmap"},
     {"say": ["salute", "give a salute"], "action": "emote_salute"},
-    {"say": ["wave hello", "say hello"], "action": "emote_wave"},
-    {"say": ["start dancing", "do a dance"], "action": "emote_dance"},
+    {"say": ["wave hello", "say hello", "wave at them", "give a wave", "say hi"], "action": "emote_wave"},
+    {"say": ["start dancing", "do a dance", "dance for me"], "action": "emote_dance"},
     {"say": ["show flight", "flight page"], "page": "flight"},
     {"say": ["show ship", "ship page", "show my ship"], "page": "ship"},
     {"say": ["show pilot", "pilot page"], "page": "pilot"},

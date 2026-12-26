@@ -22,9 +22,10 @@ class HelmetLog:
     def __init__(self, log: Path | None):
         self.log, self.at, self.rest = log, 0, b""
         self.players: dict[str, dict] = {}
+        self.readers: list = []  # others who want the log: called with each line, True if it was news
 
     def poll(self) -> bool:
-        """Read what the game added since last time. True if there was anything about you."""
+        """Read what the game added since last time. True if there was any news."""
         if not self.log:
             return False
         try:
@@ -37,7 +38,7 @@ class HelmetLog:
             return False
         self.at += len(new)
         *lines, self.rest = (self.rest + new).split(b"\n")
-        return any([self.line(line) for line in lines if b"<AttachmentReceived>" in line])
+        return any([self.line(line) if b"<AttachmentReceived>" in line else any([read(line) for read in self.readers]) for line in lines])
 
     def line(self, line: bytes) -> bool:
         match = LINE.search(line)

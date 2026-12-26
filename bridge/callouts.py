@@ -70,6 +70,7 @@ class Callouts:
         self.stopped: float | None = None  # when they went off, for whatever reason
         self.moving_at = self.fought_at = self.critical_at = -1e9
         self.lost: set[int] = set()  # the shield sides that are gone
+        self.sides, self.short, self.short_at = [], False, None  # some stop short of full: too little power
         self.still_bare = False  # switched off since a fight that is over
         self.had_shields, self.bare_at, self.bare = False, None, 0  # shields switched off in the air: 1 told, 2 told in a fight
         self.off: tuple = ()
@@ -172,6 +173,17 @@ class Callouts:
             if lost - self.lost and not self.shields.said:
                 out.append("shields_low")
             self.lost = lost
+            # Sides that stop short though the ship calls its shields full: not enough power for them (a 600i, 12-25).
+            short = steady and len(sides) > 1 and level >= 0.99 and min(sides) < 0.95 and sides == self.sides
+            self.short_at = (self.short_at or now) if short else None
+            self.sides = sides
+            if self.short_at and now - self.short_at > 8:
+                if not self.short:
+                    weak = [x for x in sides if x < 0.95]
+                    self.news = (now, ["SHIELDS SHORT OF POWER", f"{len(weak)} side{'s stop' if len(weak) > 1 else ' stops'} at {100 * min(weak):.0f}%", AMBER])
+                self.short = True
+            elif min(sides or [0]) >= 0.95:
+                self.short = False
             # Switched off in the air: a line, and in a fight the same alarm as shields that were shot away.
             self.had_shields = bool(self.had_shields or d.get("so"))
             if d.get("so") or nav or d.get("ld") or not engines or not self.had_shields:
@@ -237,10 +249,11 @@ class Callouts:
                     out += ["alarm", "no_air"]
             else:
                 self.no_air_at = None
-        done = (d.get("ct"), *(d.get("cp") or (0, 0)))
-        if self.done and done[0] and done[0] == self.done[0] and done[2] and done[1] >= done[2] > self.done[1]:
+        # Only the game's log knows when a contract ends: one of one objectives done is often just the first step.
+        if (done := d.get("cf")) and done[0] != self.done:  # only sent for a few seconds after it happened
+            self.done = done[0]
             out.append("contract_done")
-        self.done = done
+            self.news = (now, ["CONTRACT COMPLETE", done[1], GREEN])
         return out
 
     def at_borders(self, d: dict, ship: bool, now: float, out: list) -> None:

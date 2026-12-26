@@ -8,6 +8,7 @@ constexpr int SCREEN_H = 600;
 bool boardBegin();                 // brings up the screen, touch and LVGL; false if the screen failed
 const char *boardError();          // what failed, or ""
 int boardTouchAddress();           // GT911 I2C address, 0 if not found
+void boardBus(bool take);           // touch and battery chip share their wires: one at a time
 void boardBacklight(int percent);  // 0..100
 void boardFakeTouch(int x, int y, int x2, int y2, int ms);  // a pretend tap or drag, for testing from the PC
 uint32_t boardFrames();            // frames shown so far

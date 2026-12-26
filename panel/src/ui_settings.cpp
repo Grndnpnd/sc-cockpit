@@ -183,6 +183,8 @@ void uiSetting(const char *action) {
   soundPlay(is("test") ? "ok" : "tap");
   if (is("test") || (is("callouts") && g_set.callouts)) soundPlay("welcome");
   if (is("close")) uiSettings(false);
+  if (is("moneyclose")) uiMoneyOpen(false);
+  if (is("boomhide")) uiBoomHide();
   if (is("choose") || is("scan")) {
     s_nets.clear();
     lv_obj_clean(s_list);

@@ -59,13 +59,14 @@ static bool s_bannerFlash, s_bannerRed;
 static Text s_shield2, s_hull2, s_decoy2, s_noise2, s_gun[5], s_gunNote[5], s_gunCount[5], s_bannerTop, s_bannerSub, s_speed2, s_unit2, s_g2, s_alt2, s_tile[6];
 // pilot
 static Ecg s_ecg;
-static Text s_down, s_bpm, s_heart, s_name, s_helmet, s_conTitle, s_conStep, s_conGiver, s_conClock, s_balance, s_delta, s_event[5], s_env[6], s_envName[6];
+static Button s_openMobi;
+static Text s_down, s_bpm, s_heart, s_name, s_helmet, s_conTitle, s_conStep, s_conGiver, s_conClock, s_made, s_rate, s_moneyLine, s_event[5], s_env[6], s_envName[6];
 static lv_obj_t *s_conBar, *s_conSeg[10];
 static Ring s_vital[4], s_state[2];
 static Text s_loaded;
 static lv_obj_t *s_quantum, *s_vehicle;
 static Graph s_money;
-static double s_uecNow = -1, s_uecStart = -1;
+static float s_madeNow = -1;
 static int s_conEnds = -1;
 static uint32_t s_conEndsAt;
 
@@ -86,6 +87,7 @@ void uiPage(int page) {
   sternDisarm();
   if (s_current >= 0) s_before = s_current;
   s_current = page;
+  uiMoneyOpen(false);
   for (int i = 0; i < PAGES; i++) {
     hide(s_page[i], i != page);
     lv_obj_set_style_bg_color(s_nav[i], C(i == page ? 0x14323B : CELL), 0);
@@ -346,7 +348,7 @@ static void onShields(lv_event_t *e) {
     float f = i < s_faces ? s_face[i].now : 0, mid = 270 + i * size, half = (size - gap) / 2;
     arc(l, cx, cy, r, 14, mid - half, mid + half - 0.1f, s_hit ? 0x4A1010 : TRACK, LV_OPA_COVER);
     // A hit turns the ring red, but once one side is weaker each keeps its own colour: that is what you turn away.
-    uint32_t c = s_hit && !s_uneven ? RED : levelColor(f);
+    uint32_t c = s_hit && !s_uneven ? RED : f < 0.15f ? RED : f < 0.92f ? AMBER : g_accent;  // not quite full must not look full
     arc(l, cx, cy, r, 14, mid - half * f, mid + half * f - 0.1f, c, LV_OPA_COVER);
   }
 }
@@ -612,12 +614,19 @@ static void buildPilot(lv_obj_t *p) {
   s_conBar = box(c, 12, 98, 534, 12, PANEL);
   for (int i = 0; i < 10; i++) s_conSeg[i] = box(s_conBar, 0, 0, 10, 12, TRACK, 3);
 
-  lv_obj_t *m = card(p, 576, 206, 440, 150, "AUEC THIS SESSION");
-  s_balance.o = label(m, 12, 30, 230, &ox30, AMBER, "-");
-  s_delta.o = label(m, 246, 38, 182, &ox20, MUTED, "", LV_TEXT_ALIGN_RIGHT);
-  s_money.color = AMBER;
+  s_openMobi.make(c, 366, 94, 182, 48, LOOK_TEXT);
+  s_openMobi.assign("mobiglas", "Open mobiGlas", 8, "");
+
+  lv_obj_t *m = card(p, 576, 206, 440, 150, "MADE THIS SESSION");  // tap it for the details
+  label(m, 250, 9, 178, &ox14, MUTED, "AUEC PER HOUR", LV_TEXT_ALIGN_RIGHT);
+  s_made.o = label(m, 12, 32, 250, &ox30, GREEN, "-");
+  s_rate.o = label(m, 250, 32, 178, &ox30, AMBER, "-", LV_TEXT_ALIGN_RIGHT);
+  s_moneyLine.o = label(m, 12, 72, 416, &ox14, MUTED);
+  s_money.color = GREEN;
   s_money.minSpan = 1000;
-  s_money.make(m, 10, 74, 420, 66);
+  s_money.make(m, 10, 94, 420, 48);
+  lv_obj_add_flag(m, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(m, [](lv_event_t *) { soundPlay("tap"); uiMoneyOpen(true); }, LV_EVENT_CLICKED, nullptr);
 
   for (int i = 0; i < 6; i++) {
     lv_obj_t *t = box(p, 8 + i * 94, 364, 90, 76, PANEL, 4);
@@ -749,7 +758,8 @@ static void setAccent(uint32_t c) {
 
 static void setContract(JsonObjectConst s) {
   s_conTitle.set(s["ct"] | "No tracked contract");
-  s_conStep.set(s["co"] | "");
+  hide(s_openMobi.o, !s["ct"].isNull());  // the game has no action for the contracts page itself
+  s_conStep.set(s["co"] | (s["ct"].isNull() ? "Accept or track one in the Contracts app" : ""));
   s_conGiver.set(s["cg"] | "");
   JsonArrayConst p = s["cp"];
   int done = p[0] | 0, total = min(p[1] | 0, 10);
@@ -908,14 +918,16 @@ static void fill(lv_obj_t *bar, float f, uint32_t color) {
 static void setCombat(JsonObjectConst s, bool ship) {
   char t[24];
   float shield = s["sv"] | 0.0f, hull = s["hu"] | 0.0f, fuel = s["h2"] | -1.0f;
-  snprintf(t, sizeof t, "%.0f%%", shield * 100);
   bool charged = s["so"] | 0;  // nothing in them because they are switched off is no alarm
   bool known = ship && !s["hu"].isNull(), shielded = ship && s_faces > 0;  // not sent is not 0%
-  float weak = shield;  // the number is the average: a side that is gone must not look fine
-  for (int i = 0; i < s_faces; i++) weak = min(weak, s_face[i].target);
+  // The game calls shields full while sides stop at 80% for lack of power: show the average of the sides, and colour by the weakest.
+  float weak = 1, all = 0;
+  for (int i = 0; i < s_faces; i++) weak = min(weak, s_face[i].target), all += s_face[i].target;
+  if (s_faces > 1) shield = min(shield, all / s_faces);
+  snprintf(t, sizeof t, "%d%%", (int)(shield * 100 + 0.01f));
   for (Text *x : {&s_shield2, &s_tile[4]}) {
     x->set(shielded ? t : "-");
-    x->tint(!shielded || (shield <= 0 && !charged) ? DIM : weak < 0.15f ? RED : weak < 0.6f ? AMBER : WHITE);
+    x->tint(!shielded || (shield <= 0 && !charged) ? DIM : weak < 0.15f ? RED : weak < 0.92f ? AMBER : WHITE);
   }
   snprintf(t, sizeof t, "%.0f%%", hull * 100);
   for (Text *x : {&s_hull2, &s_tile[3]}) {
@@ -981,16 +993,12 @@ static void setPilot(JsonObjectConst s) {
     s_vital[i].set(v[0] | 0.0f, v[1] | "-");
   }
   setContract(s);
-  double uec = s["un"] | -1.0;
-  if (uec >= 0 && uec != s_uecNow) {
-    if (s_uecStart < 0) s_uecStart = uec;
-    s_uecNow = uec;
-    s_money.push(uec);
-    double d = uec - s_uecStart;
-    s_delta.tint(d > 0 ? GREEN : d < 0 ? RED : MUTED);
-  }
-  s_balance.set(s["ue"] | "-");
-  s_delta.set(s["ud"] | "");
+  JsonArrayConst me = s["me"];  // [made, the same as text, per hour, "Spent ... Balance ..."]
+  float made = me[0] | -1.0f;
+  if (made >= 0 && made != s_madeNow) s_money.push(s_madeNow = made);
+  s_made.set(me[1] | "-");
+  s_rate.set(me[2] | "-");
+  s_moneyLine.set(me[3] | "");
   JsonArrayConst en = s["en"], ev = s["ev"];
   for (int i = 0; i < 6; i++) {
     JsonArrayConst x = en[i];  // [name, text, level]
@@ -1028,6 +1036,7 @@ static void setAlert(JsonArrayConst a) {
 void uiState(JsonObjectConst s) {
   if (!uiOnline()) lv_screen_load(s_online);
   setAccent(s["ac"] | 0x3FD0E6);
+  uiBoom(s["sdn"]);
   static int linkLevel = -1, seat = -1;
   int lc = s["lc"] | 0;
   if (lc != linkLevel) {
@@ -1115,12 +1124,10 @@ void uiResult(bool ok, const char *text) {
   toast(text, ok ? GREEN : RED, ok ? 0x1D4A2E : RED, 2000);
 }
 
+static void idleSize();
 void uiOffline(const char *why) {
   s_offlineText.set(why);
-  lv_point_t name, text;
-  lv_text_get_size(&name, "SC COCKPIT", &ox30, 14, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  lv_text_get_size(&text, why, &ox16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  if (int w = max(name.x, text.x); w != lv_obj_get_width(s_logo)) lv_obj_set_width(s_logo, w);  // so the words touch the edge
+  idleSize();
   if (uiOnline()) lv_screen_load(s_offline);
 }
 
@@ -1220,12 +1227,67 @@ static void animatePilot(float dt) {
   for (Ring &r : s_vital) r.tick();
 }
 
-// The old DVD player's screen saver. It is there for a reason: a still picture for hours marks an LCD.
+// The old DVD player's screen saver, with ships. It is there for a reason: a still picture for hours marks an LCD.
+// The PC sends the next ship ahead of time, so that it is there when a wall is hit. Without the PC the last one stays.
+static const int IDLE_SIZE = SHIP_SIZE / 2, NAME_H = 114;
+static lv_image_dsc_t s_idleShip[2];
+static lv_obj_t *s_idlePart;
+static volatile bool s_idleReady;  // [1 - s_idleShown] holds the next one
+static int s_idleShown = -1;
+
+void uiIdleShip() {
+  int next = s_idleShown == 0;
+  if (s_idleReady || !uiShipBuffer()) return;
+  lv_image_dsc_t &d = s_idleShip[next];
+  uint8_t *to = (uint8_t *)d.data;
+  if (!to) to = (uint8_t *)heap_caps_malloc(IDLE_SIZE * IDLE_SIZE, MALLOC_CAP_SPIRAM);
+  if (!to) return;
+  d.data = to;
+  const uint8_t *hull = uiShipBuffer(), *glow = hull + SHIP_SIZE * SHIP_SIZE;
+  auto at = [&](int x, int y) {
+    int i = y * 2 * SHIP_SIZE + x * 2, j = i + SHIP_SIZE;
+    return max((hull[i] + hull[i + 1] + hull[j] + hull[j + 1]) / 4, (glow[i] + glow[i + 1] + glow[j] + glow[j + 1]) / 4);
+  };
+  int x1 = IDLE_SIZE, y1 = IDLE_SIZE, x2 = -1, y2 = -1;  // cut to the ship, so that the ship itself touches the wall
+  for (int y = 0; y < IDLE_SIZE; y++)
+    for (int x = 0; x < IDLE_SIZE; x++)
+      if (at(x, y) > 40) x1 = min(x1, x), x2 = max(x2, x), y1 = min(y1, y), y2 = max(y2, y);
+  if (x2 < x1) return;
+  int w = x2 - x1 + 1, h = y2 - y1 + 1;
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) to[y * w + x] = at(x1 + x, y1 + y);
+  d.header.magic = LV_IMAGE_HEADER_MAGIC;
+  d.header.cf = LV_COLOR_FORMAT_A8;
+  d.header.w = d.header.stride = w;
+  d.header.h = h;
+  d.data_size = w * h;
+  s_idleReady = true;
+}
+
+static void nextShip() {
+  s_idleShown = s_idleShown == 0;
+  const lv_image_dsc_t &d = s_idleShip[s_idleShown];
+  lv_image_set_src(s_idlePart, &d);
+  s_idleReady = false;
+}
+
+static void idleSize() {  // as wide as the widest thing in it, so that something touches the wall
+  lv_point_t name, text;
+  lv_text_get_size(&name, "SC COCKPIT", &ox30, 14, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&text, s_offlineText.last.c_str(), &ox16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  int w = max(name.x, text.x), h = NAME_H;
+  if (s_idleShown >= 0) w = max(w, (int)s_idleShip[s_idleShown].header.w), h += s_idleShip[s_idleShown].header.h + 10;
+  if (w != lv_obj_get_width(s_logo) || h != lv_obj_get_height(s_logo)) lv_obj_set_size(s_logo, w, h);
+}
+
 static void bounce(float dt) {
   static const uint32_t PAINT[] = {0x3FD0E6, GREEN, AMBER, 0xB58CFF, 0xFF7AC0, 0x5C9BFF};
   static float x = 340, y = 180, vx = 60, vy = 60;
   static uint8_t paint;
+  static uint32_t asked;
+  if (!s_idleReady && millis() - asked > 3000) { asked = millis(); press("@bounce"); }
   if (lv_display_get_inactive_time(nullptr) < 3000) return;  // touched: hold still, so the gear is easy to hit
+  lv_obj_update_layout(s_logo);
   float right = 1024 - lv_obj_get_width(s_logo), bottom = 600 - lv_obj_get_height(s_logo);
   x += vx * dt;
   y += vy * dt;
@@ -1234,8 +1296,23 @@ static void bounce(float dt) {
   if (y <= 0) vy = fabsf(vy); else if (y >= bottom) vy = -fabsf(vy);
   x = constrain(x, 0.0f, right);
   y = constrain(y, 0.0f, bottom);
+  if (hit || s_idleShown < 0) {
+    if (hit) paint = (paint + 1) % 6;
+    if (s_idleReady) {
+      int w = lv_obj_get_width(s_logo), h = lv_obj_get_height(s_logo);
+      bool top = y <= 0;
+      nextShip();
+      idleSize();
+      lv_obj_update_layout(s_logo);
+      x += (w - lv_obj_get_width(s_logo)) / 2.0f;
+      if (!top) y += h - lv_obj_get_height(s_logo);  // the name stays where it is
+      x = constrain(x, 0.0f, 1024.0f - lv_obj_get_width(s_logo));
+      y = constrain(y, 0.0f, 600.0f - lv_obj_get_height(s_logo));
+    }
+    lv_obj_set_style_text_color(s_logoName, C(PAINT[paint]), 0);
+    lv_obj_set_style_image_recolor(s_idlePart, C(PAINT[paint]), 0);
+  }
   lv_obj_set_pos(s_logo, (int)x, (int)y);
-  if (hit) lv_obj_set_style_text_color(s_logoName, C(PAINT[paint = (paint + 1) % 6]), 0);
 }
 
 static void animate(lv_timer_t *) {  // 30 times a second
@@ -1279,7 +1356,8 @@ static void slowTick(lv_timer_t *) {  // 4 times a second
   }
   if (!s_away) s_altGraph.push(s_alt.target);
   s_gGraph.push(fabsf(s_g.target));
-  if (n % 40 == 0 && s_uecNow >= 0) s_money.push(s_uecNow);  // every 10 s: about 20 minutes across
+  if (n % 4 == 0) uiBoomTick();
+  if (n % 40 == 0 && s_madeNow >= 0) s_money.push(s_madeNow);  // every 10 s: about 20 minutes across
   if (s_conEnds >= 0) {
     int left = max(0, s_conEnds - (int)((millis() - s_conEndsAt) / 1000));
     char t[16];
@@ -1323,12 +1401,18 @@ void uiBegin(PressHandler onPress, const char *version) {
   lv_obj_set_style_bg_opa(s_logo, LV_OPA_TRANSP, 0);
   lv_obj_add_event_cb(s_logo, openSettings, LV_EVENT_CLICKED, nullptr);  // all of it: a moving gear alone is easy to miss
   s_logoName = label(s_logo, 0, 0, 0, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
-  lv_obj_align(s_logoName, LV_ALIGN_TOP_MID, 0, 0);
+  s_idlePart = lv_image_create(s_logo);
+  lv_obj_align(s_idlePart, LV_ALIGN_TOP_MID, 0, 0);
+  lv_obj_set_style_image_recolor(s_idlePart, C(0x3FD0E6), 0);
+  lv_obj_set_style_image_recolor_opa(s_idlePart, LV_OPA_COVER, 0);
+  lv_obj_align(s_logoName, LV_ALIGN_BOTTOM_MID, 0, -84);
   lv_obj_set_style_text_letter_space(s_logoName, 14, 0);
   s_offlineText.o = label(s_logo, 0, 46, 0, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
-  lv_obj_align(s_offlineText.o, LV_ALIGN_TOP_MID, 0, 46);
+  lv_obj_align(s_offlineText.o, LV_ALIGN_BOTTOM_MID, 0, -48);
   gear(s_logo, 0, 74, s_pill[1]);
-  lv_obj_align(lv_obj_get_parent(s_pill[1].o), LV_ALIGN_TOP_MID, 0, 74);
+  lv_obj_align(lv_obj_get_parent(s_pill[1].o), LV_ALIGN_BOTTOM_MID, 0, 0);
+  uiMoneyBegin(s_page[2]);
+  uiBoomBegin(s_online);
   uiSettingsBegin(version);
 
   uiActionsEnd();

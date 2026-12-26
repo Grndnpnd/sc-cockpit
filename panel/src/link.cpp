@@ -49,10 +49,17 @@ struct Out : Print {
 static Out s_print;
 Print &out = s_print;
 
+// In blocks: one byte at a time takes as long as the cable needs to bring the next, and then the loop never gets to the touches.
 bool linkRead(bool wifi, char &c) {
-  if (wifi) return xStreamBufferReceive(s_in, &c, 1, 0) == 1;
-  if (!Serial.available()) return false;
-  c = Serial.read();
+  static struct { char bytes[1024]; size_t at, size; } from[2];
+  auto &f = from[wifi];
+  if (f.at == f.size) {
+    f.at = f.size = 0;
+    if (wifi) f.size = xStreamBufferReceive(s_in, f.bytes, sizeof f.bytes, 0);
+    else if (int n = Serial.available(); n > 0) f.size = Serial.read(f.bytes, min<size_t>(n, sizeof f.bytes));
+    if (!f.size) return false;
+  }
+  c = f.bytes[f.at++];
   return true;
 }
 void linkUse(bool wifi) { s_wifi = wifi; }

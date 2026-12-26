@@ -14,6 +14,7 @@ import asyncio
 import base64
 import functools
 import json
+import random
 import re
 import threading
 import time
@@ -260,6 +261,7 @@ def fit(snap: dict, buttons: dict, session: dict) -> dict:
             return buttons["swap"]["no_vtol_on_ship_page" if page == "ship" else "no_vtol"]
         return b
     out = {**buttons, **{page: [put(page, b) for b in buttons[page]] for page in ("flight", "ship", "combat", "scan")}}
+    out["pilot"] = [buttons["swap"]["seated"].get(b["action"], b) for b in buttons["pilot"]]
     out["tools"] = {k: {**group, "buttons": [put(k, b) for b in group["buttons"]]} if "buttons" in group else group
                     for k, group in buttons["tools"].items()}
     session["fit"] = (key, out)
@@ -373,6 +375,9 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         start = session.setdefault("uec", uec) if session is not None else uec
         out["ue"], out["un"] = f"{uec:,}", uec
         out["ud"] = f"{uec - start:+,}" if uec != start else "no change yet"
+    if money := snap.get("money"):
+        out["me"] = [money["earned"], f"{money['earned']:,}", "-" if money["per_hour"] is None else f"{money['per_hour']:,}",
+                     f"Spent {money['spent']:,}     Balance {out.get('ue', '-')}"]
 
     # flight
     mode = tail((veh.get("master_mode") or {}).get("mode"), "VEHICLE_MASTER_MODE_")
@@ -537,8 +542,12 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
                      ["GRAVITY", num(vit.get("gravity"), 2, " g"), OFF],
                      ["RADIATION", num(rad, 1), RED if rad > 1 else OFF],
                      ["CRIMESTAT", str(crime), RED if crime >= 3 else AMBER if crime else OFF]]
-    out["ev"] = [time.strftime("%H:%M:%S   ", time.localtime(e["t"] / 1000)) + tail(e["type"], "ACTOR_")
-                 for e in snap["events"][:5]]
+    happened = [(e["t"] / 1000, tail(e["type"], "ACTOR_")) for e in snap["events"][:5]] + list((money or {}).get("lines", ()))
+    out["ev"] = [time.strftime("%H:%M:%S   ", time.localtime(at)) + plain(text) for at, text in sorted(happened, key=lambda e: -e[0])[:5]]
+    if (last := (money or {}).get("finished")) and 1.5 < snap["server_time"] - last["at"] < 15:  # by then it has paid
+        out["cf"] = [last["at"], (f"+{last['paid']:,} aUEC   " if last["paid"] else "") + plain(last["title"])]
+    if boom := snap.get("boom"):  # [seconds since you started it, how long this ship takes or 0 if not known yet]
+        out["sdn"] = [int(snap["server_time"] - boom[0]), int(snap.get("fuse") or 0)] if seat_of(st) == (boom[1] or "?") else None
 
     # button lights
     def on(key):
@@ -646,14 +655,14 @@ def ship_index() -> dict[str, list]:
         return {}  # pictures not made yet: see tools/get_ships.py
 
 
-def ship_messages(name: str, pieces: list[int] | None = None) -> list[dict]:
+def ship_messages(name: str, pieces: list[int] | None = None, idle: bool = False) -> list[dict]:
     """The packed picture in numbered pieces: all of them, or just the ones the panel says it missed."""
     try:
         data = (SHIPS / f"{name}.z").read_bytes()
     except OSError:
         return []
     count = -(-len(data) // PIECE)
-    return ([] if pieces else [{"t": "i0", "n": len(data)}]) + [
+    return ([] if pieces else [{"t": "i0", "n": len(data), "idle": idle}]) + [
         {"t": "i", "k": k, "d": base64.b64encode(data[k * PIECE:(k + 1) * PIECE]).decode()} for k in pieces or range(count)
     ] + [{"t": "i1", "n": len(data), "b": ship_index().get(name, [])}]
 
@@ -718,6 +727,20 @@ def not_now(action: str, state: dict) -> str:
     return "" if master.get("spooled") else "still spooling"
 
 
+def money_message(earnings) -> dict:
+    """The page behind the money card: totals, where it came from, and the last changes."""
+    now, some = earnings.summary(), earnings.details()
+    show = lambda n: "-" if n is None else f"{n:,}"  # noqa: E731
+    hours, minutes = divmod(int(now["played"] // 60), 60)
+    names = {"contract": "Contracts", "award": "Awards", "other": "Other income"}
+    return {"t": "mny", "s": [["EARNED", show(now["earned"])], ["PER HOUR", show(now["per_hour"])], ["SPENT", show(now["spent"])],
+                              ["PER HOUR AFTER COSTS", show(now["net_per_hour"])]],
+            "p": f"{hours} h {minutes:02d} min played" if hours else f"{minutes} min played",
+            "k": [[label, some["sums"][key][0], show(some["sums"][key][1])] for key, label in names.items()],
+            "l": [[time.strftime("%H:%M", time.localtime(at)), plain(what) + (f"   {times} times" if times > 1 else ""), f"{change:+,}", int(change > 0)]
+                  for at, what, change, times in some["rows"]]}
+
+
 def voice_messages(commands: list[dict]) -> list[dict]:
     """Every phrase with its command's number; the panel answers with the number it heard."""
     rows = [[i, re.sub(r"[^A-Z ]", "", plain(say).upper())] for i, c in enumerate(commands) for say in c["say"]]
@@ -750,8 +773,12 @@ class SerialPanel:
         self.sent_extra: dict = {}
         self.sent_groups: set | None = None
         self.sent_ship: str | None = None
+        self.idle_ship, self.idling = "", False
+        self.painting: asyncio.Task | None = None  # a picture on its way
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
         self.shown_tabs: set[int] = set()
+        self.sent_money: tuple | None = None
+        self.last_ship = ""
         self.game_clock, self.ticked = None, time.monotonic()  # the clock in the last frame, and when it last moved
         self.played, self.was_live = time.monotonic(), False  # when there was last something to show
         self.lock = threading.Lock()  # pyserial breaks if two threads write at once
@@ -794,6 +821,7 @@ class SerialPanel:
                 if not self.ready:  # it answers with another hello, which has the new key's name
                     print("[panel] pairing it with this PC, for use over Wi-Fi", flush=True)
                     await asyncio.to_thread(self.write, {"t": "pair", "k": self.key.hex()})
+            self.sent_money = None
             self.sent_extra, self.sent_groups = {}, None  # fresh boot: send everything again
             self.ready, self.sent_actions, self.sent_tools, self.sent_ship = True, None, None, None
             if msg.get("fw") == "0.5.1":  # its Sleep holds the powered screen in reset, which left one with a ghost image
@@ -805,7 +833,12 @@ class SerialPanel:
                 miss = [int(k) for k in msg.get("miss") or []]
                 print(f"[panel] resending {len(miss) or 'all'} pieces of the ship picture", flush=True)
                 self.ship_due = time.time() + 5
-                await asyncio.to_thread(self.write, *ship_messages(self.sent_ship or "generic", miss))
+                self.paint(ship_messages(self.sent_ship or self.idle_ship or "generic", miss))
+        elif msg.get("t") == "bounce" and self.idling:  # the idle page flies a random ship, another one at every wall
+            names = [n for n in ship_index() if n not in ("generic", self.idle_ship)]
+            if names:
+                self.idle_ship, self.sent_ship = random.choice(names), None  # the panel unpacks it over the picture of your ship
+                self.paint(ship_messages(self.idle_ship, idle=True))
         elif msg.get("t") == "perf":
             print(f"[panel] {msg['fps']} frames/s, {msg['draw_ms']} ms to draw each, {msg['heap']} bytes free", flush=True)
         elif msg.get("t") == "said" and self.ready:
@@ -816,6 +849,9 @@ class SerialPanel:
             self.tabs.picked(int(msg.get("n", -1)))
         elif msg.get("t") == "press" and self.ready:
             name = str(msg.get("a", ""))
+            if name == "@money":  # start counting from here
+                self.hub.earnings.reset(time.time())
+                return
             if name == "@role":  # the corner button: who the tabs are for. Not a game action.
                 role = self.tabs.cycle_role()
                 print(f"[panel] tabs for: {role}", flush=True)
@@ -851,6 +887,34 @@ class SerialPanel:
         ship = ((self.hub.state.get("vehicle") or {}).get("state") or {}).get("class_name") or ""
         if ok and name in ("v_transform_deploy", "v_transform_retract") and ship.lower().startswith("misc_hull_"):
             self.memory.put(ship, "spindles_out", seat_of(self.hub.state) if name == "v_transform_deploy" else None)
+
+    def paint(self, messages: list[dict]) -> None:
+        """Send a picture bit by bit. In one go it keeps the panel busy for half a second, and a tap in that time was lost."""
+        async def send() -> None:
+            for m in messages:
+                await asyncio.to_thread(self.write, m)
+                await asyncio.sleep(0.02)
+        if self.painting:
+            self.painting.cancel()
+        self.painting = asyncio.create_task(send())
+        self.painting.add_done_callback(lambda t: t.cancelled() or t.exception())  # the cable was pulled: the next hello starts afresh
+
+    def fuse(self, snap: dict) -> None:
+        """How long this ship's self-destruct takes. The game does not say (they run 10 to 80 s), so it is timed the first time
+        a ship blows up that way, and only then can the panel count down instead of up."""
+        boom, ship = self.hub.boom, (snap["state"].get("vehicle") or {}).get("state") or {}
+        if ship.get("class_name"):
+            self.last_ship = ship["class_name"]
+        if not boom:
+            return
+        for when, vehicle, reason in self.hub.contracts.wrecks[-3:]:
+            if reason == "SelfDestruct" and when > boom[0] and self.last_ship and vehicle.startswith(self.last_ship):
+                self.memory.put(self.last_ship, "fuse", round(when - boom[0]))
+                self.hub.boom = snap["boom"] = None
+                return
+        snap["fuse"] = self.memory.get(self.last_ship, "fuse", 0)
+        if snap["server_time"] - boom[0] > (snap["fuse"] or 85) + 10:  # it was stopped with a key, or you left the ship for good
+            self.hub.boom = snap["boom"] = None
 
     async def changed(self, wanted: tuple) -> None:
         """The game answers OK to a mode button even when nothing happens, so look, and say so. It never presses again."""
@@ -911,7 +975,10 @@ class SerialPanel:
                     await asyncio.to_thread(self.write, {"t": "hi"})
                 continue
             snap = with_spindles(self.hub.snapshot(), self.memory)
-            if resting := self.resting(snap):  # no frames: the panel shows its moving stars and dims, never a still page
+            self.fuse(snap)
+            resting = self.resting(snap)
+            self.idling = bool(resting)
+            if resting:  # no frames: the panel shows its moving stars and dims, never a still page
                 if time.monotonic() - asked_idle > (1 if self.session.get("units") else 10):
                     asked_idle = time.monotonic()  # firmware before 0.5.3 only knows "Lost the bridge": say now and then what it is
                     await asyncio.to_thread(self.write, {"t": "idle", "m": resting} if self.session.get("units") else {"t": "r", "ok": True, "m": resting})
@@ -921,7 +988,6 @@ class SerialPanel:
             if self.sent_actions is not self.hub.actions:
                 self.sent_actions = self.hub.actions
                 self.sent_tools, self.sent_extra, self.sent_groups = None, {}, None  # they carry each action's flags too
-                await asyncio.to_thread(self.write, *button_messages({"pilot": self.buttons["pilot"]}, self.sent_actions))
                 if self.can_talk:
                     self.voice = voice_commands(self.buttons, self.sent_actions)
                     await asyncio.to_thread(self.write, *voice_messages(self.voice))
@@ -932,7 +998,8 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, *action_messages(self.sent_actions or [], groups.__contains__))
             fitted = fit(snap, self.buttons, self.session)
             extra = {"combat": fitted[view["fight"]], "job": fitted["scan"] if any(t[0] == JOB for t in view["tabs"]) else []} if view else {}
-            changed = {k: rows for k, rows in {"flight": fitted["flight"], "ship": fitted["ship"], **extra}.items() if rows and rows != self.sent_extra.get(k)}
+            seated = view and view["place"] == "pilot"
+            changed = {k: rows for k, rows in {"flight": fitted["flight"], "ship": fitted["ship"], "pilot": (fitted if seated else self.buttons)["pilot"], **extra}.items() if rows and rows != self.sent_extra.get(k)}
             if changed:
                 self.sent_extra.update(changed)
                 await asyncio.to_thread(self.write, *button_messages(changed, self.sent_actions or []))
@@ -942,6 +1009,9 @@ class SerialPanel:
                 (message,) = button_messages({"tools": tools}, self.sent_actions)
                 await asyncio.to_thread(self.write, {**message, "m": self.session.get("framed", 4)})
             values = digest(snap, fitted, self.session, tools, view, extra)
+            if self.can_talk and self.sent_money != (told := (self.hub.earnings.version, int(self.hub.earnings.played // 60), len(self.hub.contracts.events))):
+                self.sent_money = told
+                await asyncio.to_thread(self.write, money_message(self.hub.earnings))
             if self.memory.changed:
                 await asyncio.to_thread(self.memory.save)
             self.shown_tabs = {t[0] for t in values.get("tb", ())}
@@ -953,7 +1023,7 @@ class SerialPanel:
             flying, ship = state.get("class_name") or "", picture(state, self.sent_ship or "generic")
             if ship != self.sent_ship or (self.ship_due and time.time() > self.ship_due):
                 self.sent_ship, self.ship_due = ship, time.time() + 5  # under a second, only when you change ships or it changes shape
-                await asyncio.to_thread(self.write, *ship_messages(ship))
+                self.paint(ship_messages(ship))
                 print(f"[panel] ship picture: {ship}" + (f" (no picture for {flying})" if flying and ship == "generic" else ""),
                       flush=True)
 

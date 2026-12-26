@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.5.8";
+static const char *VERSION = "0.5.9";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -47,7 +47,14 @@ static uint8_t *s_packed;
 static size_t s_packedSize;
 static std::vector<bool> s_have;
 
+enum { UNPACK_IDLE, UNPACKING, UNPACKED, UNPACK_FAILED };
+static volatile int s_unpack = UNPACK_IDLE;
+static JsonDocument s_boxes;
+static bool s_forIdle;  // it is for the idle page
+
 static void shipBegin(size_t size) {
+  while (s_unpack == UNPACKING) delay(1);  // the last one is still being read
+  s_unpack = UNPACK_IDLE;
   free(s_packed);
   s_packed = size && size < 400000 ? (uint8_t *)ps_malloc(size) : nullptr;
   s_packedSize = s_packed ? size : 0;
@@ -75,16 +82,30 @@ static bool shipUnpack() {
 }
 
 static void shipEnd(size_t size, JsonArrayConst boxes) {
+  if (s_unpack != UNPACK_IDLE) return;  // it answers when that is done
   String missing;
   if (s_packedSize == size)
     for (size_t k = 0; k < s_have.size(); k++) if (!s_have[k]) missing += (missing.length() ? "," : "") + String(k);
-  bool ok = s_packedSize == size && size && !missing.length();
-  if (ok) {
-    ok = shipUnpack();
-    shipBegin(0);
-    uiShip(ok, boxes);
+  if (s_packedSize == size && size && !missing.length()) {
+    s_boxes.set(boxes);
+    uiShip(false, JsonArrayConst());  // the old picture is in the same memory
+    s_unpack = UNPACKING;
+    // On the other core: it takes up to half a second, and a tap in that time would be lost.
+    auto work = [](void *) { bool ok = shipUnpack(); if (ok && s_forIdle) uiIdleShip(); s_unpack = ok ? UNPACKED : UNPACK_FAILED; vTaskDelete(nullptr); };
+    if (xTaskCreatePinnedToCore(work, "unpack", 6144, nullptr, 1, nullptr, 0) == pdPASS) return;
+    s_unpack = UNPACK_FAILED;
+    return;
   }
-  out.printf(">{\"t\":\"ship\",\"ok\":%s,\"miss\":[%s]}\n", ok ? "true" : "false", missing.c_str());
+  out.printf(">{\"t\":\"ship\",\"ok\":false,\"miss\":[%s]}\n", missing.c_str());
+}
+
+static void shipTick() {
+  if (s_unpack != UNPACKED && s_unpack != UNPACK_FAILED) return;
+  bool ok = s_unpack == UNPACKED;
+  s_unpack = UNPACK_IDLE;
+  shipBegin(0);
+  if (!s_forIdle) uiShip(ok, s_boxes.as<JsonArrayConst>());
+  out.printf(">{\"t\":\"ship\",\"ok\":%s,\"miss\":[]}\n", ok ? "true" : "false");
 }
 
 static void perf() {  // averages since the last time it was asked
@@ -97,8 +118,9 @@ static void perf() {  // averages since the last time it was asked
 
 static void onPress(const char *action, uint32_t holdMs) {
   if (!strncmp(action, "@tab", 4)) { out.printf(">{\"t\":\"tab\",\"n\":%d}\n", atoi(action + 4)); return; }  // you picked this page
+  if (!strcmp(action, "@bounce")) { out.printf(">{\"t\":\"bounce\"}\n"); return; }  // the idle page wants another ship
   if (!strncmp(action, "@stray", 6)) { out.printf(">{\"t\":\"stray\",\"a\":\"%s\"}\n", action + 6); return; }  // a touch it ignored
-  if (action[0] == '@' && strcmp(action, "@role")) { uiSetting(action); return; }  // a button on the settings screen
+  if (action[0] == '@' && strcmp(action, "@role") && strcmp(action, "@money")) { uiSetting(action); return; }  // a button on the settings screen
   soundPlay("tap");
   out.printf(">{\"t\":\"press\",\"id\":%u,\"a\":\"%s\",\"h\":%u}\n", (unsigned)++s_pressId, action, (unsigned)holdMs);
 }
@@ -185,6 +207,7 @@ static void handle(char *line, bool wifi) {
     if (!ok) soundPlay("error");
     uiResult(ok, m["m"] | "");
   }
+  else if (!strcmp(t, "mny")) uiMoney(m);
   else if (!strcmp(t, "hi")) hello();
   else if (!strcmp(t, "snd")) soundPlay(m["n"] | "");
   else if (!strcmp(t, "v0")) s_phrases.clear();
@@ -204,7 +227,7 @@ static void handle(char *line, bool wifi) {
     boardFakeTouch(x, y, m["x2"] | x, m["y2"] | y, m["ms"] | 120);
   }
   else if (!strcmp(t, "perf")) perf();
-  else if (!strcmp(t, "i0")) shipBegin(m["n"] | 0);
+  else if (!strcmp(t, "i0")) { shipBegin(m["n"] | 0); s_forIdle = m["idle"] | false; }
   else if (!strcmp(t, "i")) shipPiece(m["k"] | 9999, m["d"] | "");
   else if (!strcmp(t, "i1")) shipEnd(m["n"] | 0, m["b"]);
   else if (!strcmp(t, "shot")) screenshot();
@@ -291,6 +314,7 @@ void loop() {
   else if (away == 2 && was != 2) uiOffline("Lost the bridge. Start it on the PC.");
   listen(offline);
   power(offline, quiet);
+  shipTick();
   lv_timer_handler();
   delay(2);
 }

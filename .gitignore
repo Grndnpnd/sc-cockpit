@@ -11,6 +11,8 @@ bridge/panel_key.txt
 bridge/panel_address.txt
 bridge/ships.json
 bridge/ships.new
+bridge/session.json
+bridge/session.new
 # build leftovers
 .pio/
 *.log

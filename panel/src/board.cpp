@@ -20,7 +20,8 @@ static void *s_fb[2];
 static const uint16_t *s_front;
 static SemaphoreHandle_t s_frameDone;
 static int s_touchAddr;
-static uint32_t s_fakeStart, s_fakeUntil, s_frames, s_drawMs, s_drawStart;
+static volatile uint32_t s_fakeStart, s_fakeUntil;
+static uint32_t s_frames, s_drawMs, s_drawStart;
 static int s_fake[4];
 
 const char *boardError() { return s_error; }
@@ -123,6 +124,12 @@ static void flush(lv_display_t *disp, const lv_area_t *, uint8_t *) {
 }
 
 // ---------- touch (GT911) ----------
+static SemaphoreHandle_t s_bus;
+void boardBus(bool take) {
+  if (!s_bus) return;
+  if (take) xSemaphoreTake(s_bus, portMAX_DELAY); else xSemaphoreGive(s_bus);
+}
+
 static bool gtRead(uint16_t reg, uint8_t *buf, size_t n) {
   Wire.beginTransmission(s_touchAddr);
   Wire.write(reg >> 8);
@@ -151,31 +158,64 @@ static void touchBegin() {
   }
 }
 
-static void touchRead(lv_indev_t *, lv_indev_data_t *data) {
-  static int x, y;
-  static bool down;
+// Drawing one picture can take a tenth of a second, longer than a quick tap. So the touches are read apart from it, on the
+// other core, and wait in line: LVGL gets every press and every release, and of a movement at least the latest point.
+struct Touch { int16_t x, y; bool down; };
+static Touch s_touches[16];
+static int s_waiting;
+static SemaphoreHandle_t s_touchLock;
+
+static void touchPush(Touch t) {
+  xSemaphoreTake(s_touchLock, portMAX_DELAY);
+  bool moving = t.down && s_waiting > 1 && s_touches[s_waiting - 1].down && s_touches[s_waiting - 2].down;
+  if (moving) s_touches[s_waiting - 1] = t;
+  else if (s_waiting < 16) s_touches[s_waiting++] = t;
+  else s_touches[15] = t;
+  xSemaphoreGive(s_touchLock);
+}
+
+static Touch touchNow(Touch last) {
   if (s_fakeUntil) {
     float f = constrain((millis() - s_fakeStart) / (float)(s_fakeUntil - s_fakeStart), 0.0f, 1.0f);
-    data->point.x = s_fake[0] + (s_fake[2] - s_fake[0]) * f;
-    data->point.y = s_fake[1] + (s_fake[3] - s_fake[1]) * f;
-    if (millis() < s_fakeUntil) { data->state = LV_INDEV_STATE_PRESSED; return; }
-    s_fakeUntil = 0;
-    x = s_fake[2]; y = s_fake[3]; down = false;
+    bool down = millis() < s_fakeUntil;
+    if (!down) s_fakeUntil = 0;
+    return {(int16_t)(s_fake[0] + (s_fake[2] - s_fake[0]) * f), (int16_t)(s_fake[1] + (s_fake[3] - s_fake[1]) * f), down};
   }
-  uint8_t status;
+  uint8_t status, p[4];
+  boardBus(true);
   if (s_touchAddr && gtRead(0x814E, &status, 1) && (status & 0x80)) {
-    uint8_t p[4];
-    down = (status & 0x0F) > 0;
-    if (down && gtRead(0x8150, p, 4)) {
-      x = constrain(p[0] | p[1] << 8, 0, SCREEN_W - 1);
-      y = constrain(p[2] | p[3] << 8, 0, SCREEN_H - 1);
+    last.down = (status & 0x0F) > 0;
+    if (last.down && gtRead(0x8150, p, 4)) {
+      last.x = constrain(p[0] | p[1] << 8, 0, SCREEN_W - 1);
+      last.y = constrain(p[2] | p[3] << 8, 0, SCREEN_H - 1);
     }
     Wire.beginTransmission(s_touchAddr);  // tell the chip we have read this point
     Wire.write(0x81); Wire.write(0x4E); Wire.write(0);
     Wire.endTransmission();
   }
-  data->point.x = x; data->point.y = y;
-  data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  boardBus(false);
+  return last;
+}
+
+static void touchTask(void *) {
+  for (Touch last = {}, t;; last = t) {
+    t = touchNow(last);
+    if (t.down != last.down || (t.down && (t.x != last.x || t.y != last.y))) touchPush(t);
+    delay(8);
+  }
+}
+
+static void touchRead(lv_indev_t *, lv_indev_data_t *data) {
+  static Touch t;
+  xSemaphoreTake(s_touchLock, portMAX_DELAY);
+  if (s_waiting) {
+    t = s_touches[0];
+    memmove(s_touches, s_touches + 1, --s_waiting * sizeof(Touch));
+  }
+  data->continue_reading = s_waiting > 0;
+  xSemaphoreGive(s_touchLock);
+  data->point.x = t.x; data->point.y = t.y;
+  data->state = t.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void boardFakeTouch(int x, int y, int x2, int y2, int ms) {
@@ -195,6 +235,9 @@ bool boardBegin() {
   boardBacklight(0);
   if (!screenBegin()) return false;
   touchBegin();
+  s_bus = xSemaphoreCreateMutex();
+  s_touchLock = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(touchTask, "touch", 4096, nullptr, 3, nullptr, 0);
 
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });

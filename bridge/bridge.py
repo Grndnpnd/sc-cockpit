@@ -38,6 +38,7 @@ try:
 except ModuleNotFoundError:
     sys.exit("The game's telemetry schema is missing. Run setup.ps1, or tools\\update_proto.py.")
 import game_files  # noqa: E402
+from earnings import Contracts, Earnings  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
 from panel_link import KEY_FILE, load_key_text  # noqa: E402
 
@@ -102,6 +103,10 @@ class Hub:
         self.dirty = True
         self.mock_toggles: dict = {}
         self.helmet = HelmetLog(None)
+        self.contracts = Contracts()
+        self.earnings = Earnings(self.contracts)
+        self.boom: tuple[float, str] | None = None  # (since when, seat) of a self-destruct started from here
+        self.keeping: asyncio.Task | None = None
         self.pressed, self.stepped = 0, 0.0
         self.cut_at = -1e9  # when the engines or the power were last switched off from here
         self.down: tuple[float, bool] | None = None  # (since when, dead) while you lie on the ground
@@ -111,7 +116,7 @@ class Hub:
     def clear(self) -> None:
         """The game is gone or stuck: forget the last picture, so nothing old is shown as if it were now."""
         self.state = {s: None for s in SECTIONS}
-        self.contract = self.down = None
+        self.contract = self.down = self.boom = None
         self.dirty = True
 
     def set_link(self, status: str, detail: str = "") -> None:
@@ -145,6 +150,8 @@ class Hub:
                 )
         self.watch_health(now)
         self.name_ship()
+        me = (self.state["actor"] or {}).get("state") or {}
+        self.earnings.update(me.get("player_name") or "", int(me.get("uec_balance") or 0), now)
         self.dirty = True
 
     def watch_health(self, now: float) -> None:
@@ -211,6 +218,8 @@ class Hub:
             "events": list(self.events)[:20],
             "helmet": self.helmet_state(),
             "down": self.down,
+            "boom": self.boom,
+            "money": self.earnings.summary(),
         }
 
     def stalled(self) -> bool:
@@ -236,7 +245,33 @@ class Hub:
         self.pressed += 1
         if name in ("v_power_toggle", "v_power_set_off", "v_power_toggle_thrusters", "v_power_set_thrusters_off"):
             self.cut_at = time.monotonic()
-        return await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
+        if self.keeping and ("vtol" in name or name == "v_flightready"):
+            self.keeping.cancel()
+            self.keeping = None
+        vtol = self.vtol() == "DEPLOYED"
+        result = await (self.flight_mode() if name == "v_set_flight_mode" else self.send_action(name, hold_ms))
+        if result["status"] == "OK":
+            if name == "v_flightready" and vtol:
+                self.keeping = asyncio.create_task(self.keep_vtol())
+            elif name == "v_self_destruct":  # the same action stops it
+                me = (self.state["actor"] or {}).get("state") or {}
+                self.boom = None if self.boom else (time.time(), me.get("seat_name") or "")
+        return result
+
+    def vtol(self) -> str:
+        flight = ((self.state["vehicle"] or {}).get("state") or {}).get("flight") or {}
+        return str((flight.get("state") or {}).get("vtol") or "").removeprefix("VEHICLE_COMPONENT_DEPLOYMENT_STATE_")
+
+    async def keep_vtol(self) -> None:
+        """The game folds VTOL in at Flight ready (seen 0.3 s after it, 12-25), and a heavy ship needs it to lift off: put it
+        back once, as part of the same press. Touching VTOL or Flight ready again stops this."""
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            await asyncio.sleep(0.1)
+            if self.vtol() == "RETRACTED":
+                await self.send_action("v_vtol_on", None)
+                print("[bridge] VTOL back out after Flight ready", flush=True)
+                return
 
     async def flight_mode(self) -> dict:
         """Back from mining, salvage or scan mode to plain flying. The game only has its flight mode in NAV; in SCM it answers
@@ -740,6 +775,8 @@ async def main() -> None:
     source = mock_loop(hub) if args.mock else game_loop(hub, args.game, args.profile or game_files.profile())
     if not args.mock and game_files.live_folder():
         hub.helmet = HelmetLog(game_files.live_folder() / "Game.log")
+        hub.helmet.readers.append(hub.contracts.line)
+        hub.earnings = Earnings(hub.contracts, ROOT / "bridge" / "session.json")
     jobs = [source, broadcast_loop(hub, args.rate), helmet_loop(hub)]
     if args.panel != "off":
         from serial_panel import SerialPanel

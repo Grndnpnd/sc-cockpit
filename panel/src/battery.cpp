@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "board.h"
+
 // A small helper chip on the board measures the battery. It is only ever read here: writing to it changes other things.
 // Registers: 4-7 battery millivolts, 8 percent, 9 state (1 charging, 2 full, 3 giving power, 4 fault).
 // The percentage is only an estimate from the voltage, which sags when the screen gets brighter. So the number shown
@@ -11,11 +13,13 @@ static const int CHIP = 0x2F, READS = 5;
 Battery g_battery;
 
 static bool reg(uint8_t at, uint8_t &value) {  // it answers one register at a time
+  boardBus(true);
   Wire.beginTransmission(CHIP);
   Wire.write(at);
-  if (Wire.endTransmission(false) || Wire.requestFrom(CHIP, 1) != 1) return false;
-  value = Wire.read();
-  return true;
+  bool ok = !Wire.endTransmission(false) && Wire.requestFrom(CHIP, 1) == 1;
+  if (ok) value = Wire.read();
+  boardBus(false);
+  return ok;
 }
 
 bool batteryTick() {
