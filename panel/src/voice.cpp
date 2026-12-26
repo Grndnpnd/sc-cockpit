@@ -5,6 +5,8 @@
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 
+#include <algorithm>
+
 #include "board.h"
 #include "settings.h"
 #include "sound.h"
@@ -22,7 +24,7 @@ static const int PIN_CLOCK = 24, PIN_DATA = 26, RATE = 16000, FRAME = 512;  // a
 static const float SURE = 0.12f;  // measured with five voices: see docs/DEVELOPMENT.md
 static volatile float s_wakeAt = 0.50f;
 static volatile bool s_wakeChanged;
-static const int LISTEN_MS = 5760;
+static const int LISTEN_MS = 5760, LISTEN_PRIORITY = 4;
 // You may say it in one breath, but "Computer" is only recognised when it is over. So the last 1.4 s is kept and
 // played to the command model again, which knows every phrase both with and without "Computer" in front.
 static const int PAST = 64, REPLAY = 45;
@@ -59,6 +61,11 @@ static void learn() {  // turn the bridge's phrases into sounds
   std::vector<VoicePhrase> list = s_new;
   s_changed = false;
   xSemaphoreGive(s_lock);
+  static std::vector<VoicePhrase> known;  // the bridge sends them at every start, mostly the same ones
+  if (std::equal(list.begin(), list.end(), known.begin(), known.end(),
+                 [](const VoicePhrase &a, const VoicePhrase &b) { return a.id == b.id && a.say == b.say; })) return;
+  uint32_t start = millis();
+  vTaskPrioritySet(nullptr, tskIDLE_PRIORITY);  // it takes seconds, and a core that never idles for 5 s is restarted
   UseBigMemory big;
   esp_mn_commands_clear();
   for (const VoicePhrase &p : list)
@@ -70,6 +77,9 @@ static void learn() {  // turn the bridge's phrases into sounds
     }
   esp_mn_error_t *bad = esp_mn_commands_update();
   if (bad && bad->num) Serial.printf("panel: %d phrases not understood\n", bad->num);
+  vTaskPrioritySet(nullptr, LISTEN_PRIORITY);
+  Serial.printf("panel: %u phrases learned in %lu ms\n", (unsigned)list.size(), millis() - start);
+  known = std::move(list);
 }
 
 static float loudness(const int16_t *x) {
@@ -164,7 +174,7 @@ static void microphone(void *) {  // feeds the listener while voice commands are
       s_state = VOICE_STARTING;
       if (!load()) { s_state = VOICE_NO_FILE; continue; }
       loaded = true;
-      xTaskCreatePinnedToCore(listener, "listen", 8192, nullptr, 4, nullptr, 0);
+      xTaskCreatePinnedToCore(listener, "listen", 8192, nullptr, LISTEN_PRIORITY, nullptr, 0);
     }
     if (!s_micOn) {
       s_mic.setPinsPdmRx(PIN_CLOCK, PIN_DATA);
