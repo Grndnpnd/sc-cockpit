@@ -144,7 +144,7 @@
       "ships": ["misc_hull_a", "misc_hull_b", "misc_hull_c", "misc_hull_d", "misc_hull_e"],
       "buttons": [
         {"action": "v_atc_request", "label": "Call ATC", "icon": "radio-tower"},
-        {"action": "v_atc_loading_area_request", "label": "Loading area", "icon": "map-marker"},
+        {"action": "v_atc_loading_area_request", "label": "Call cargo", "icon": "map-marker"},
         {"action": "v_toggle_docking_request", "label": "Docking", "icon": "link-variant"},
         {"action": "v_transform_cycle", "label": "Spindles", "icon": "arrow-expand-horizontal", "lamp": "wings"},
         {"action": "v_toggle_landing_system", "label": "Gear", "icon": "airplane-landing", "lamp": "gear"},
@@ -210,6 +210,7 @@
     {"say": ["v tol on"], "action": "v_vtol_on"},
     {"say": ["v tol off"], "action": "v_vtol_off"},
     {"say": ["request landing", "request takeoff", "call tower", "contact tower"], "action": "v_atc_request"},
+    {"say": ["call cargo", "contact cargo", "cargo loading"], "action": "v_atc_loading_area_request"},
     {"say": ["flight ready"], "action": "v_flightready"},
     {"say": ["nav mode", "switch to nav"], "action": "v_master_mode_set_nav"},
     {"say": ["combat mode", "s c m mode", "switch to s c m"], "action": "v_master_mode_set_scm"},
