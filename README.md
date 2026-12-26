@@ -149,7 +149,7 @@ After a game patch, run `setup.ps1` again.
 3. Unplug the cable. The panel needs a battery ([BOM.md](BOM.md)) or any USB charger.
 
 A PC's USB port can't light the screen fully and charge the battery at the same time: keep the brightness at about 70% or
-lower if you want it to charge.
+lower if you want it to charge. Switching the panel off charges it faster, but a big battery still takes a long time.
 
 ## Change the buttons
 
