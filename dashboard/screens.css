@@ -1,0 +1,29 @@
+@font-face { font-family: ox; font-weight: 500; src: url(/screen/fonts/oxanium-latin-500-normal.woff); }
+@font-face { font-family: ox; font-weight: 600; src: url(/screen/fonts/oxanium-latin-600-normal.woff); }
+:root { color-scheme: dark; --bg: #05080b; --card: #0b1115; --line: #1d2a32; --text: #e4eef2; --dim: #8fa3ae; --accent: #3fd0e6; --good: #4cd471; --warn: #ffb340; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 500 17px/1.5 ox, system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }
+header { display: flex; align-items: center; gap: 14px; }
+header img { border-radius: 9px; }
+h1 { font-size: 30px; margin: 0; } h2 { font-size: 20px; margin: 36px 0 12px; }
+p { margin: 14px 0; color: var(--dim); max-width: 68ch; }
+a { color: var(--accent); overflow-wrap: anywhere; }
+button, .button { font: inherit; color: var(--text); background: #111a20; border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px; cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { border-color: var(--accent); }
+button:focus-visible, .button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.kinds button { text-align: left; padding: 18px; background: var(--card); }
+.kinds button.on { border-color: var(--accent); background: #0f222a; }
+.kinds b { display: block; font-size: 18px; font-weight: 600; } .kinds span { color: var(--dim); font-size: 15px; }
+#list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
+#list li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; flex-wrap: wrap; }
+#list li + li { border-top: 1px solid var(--line); }
+#list .name { flex: 1; min-width: 140px; }
+#list small { color: var(--dim); font-size: 15px; } #list small.on { color: var(--good); }
+.connect { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+#code { flex: none; } #code:empty { display: none; }
+#code svg { width: 232px; height: 232px; display: block; border-radius: 6px; }
+ol { margin: 0; padding-left: 22px; flex: 1; min-width: 280px; } li { margin: 0 0 10px; } #list li { margin: 0; }
+.state { font-size: 18px; color: var(--warn); } .state.on { color: var(--good); }
+details { color: var(--dim); } summary { cursor: pointer; color: var(--text); }

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC Cockpit screens</title>
+<link rel="icon" href="/screen/icon.png">
+<link rel="stylesheet" href="/static/screens.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="/screen/icon.png" alt="" width="40" height="40">
+    <h1>Screens</h1>
+  </header>
+  <p>Use a tablet, phone or touch monitor as your cockpit panel. It shows the same pages and buttons. The bridge on this PC serves them over your home network. Nothing goes to the internet.</p>
+
+  <section id="yours" hidden>
+    <h2>Your screens</h2>
+    <ul id="list"></ul>
+  </section>
+
+  <section>
+    <h2>Add a screen</h2>
+    <div id="kinds" class="kinds">
+      <button data-kind="tablet"><b>iPad or tablet</b><span>Best size</span></button>
+      <button data-kind="phone"><b>Phone</b><span>Small, but works</span></button>
+      <button data-kind="monitor"><b>Touch monitor</b><span>Connected to this PC</span></button>
+      <button data-kind="other"><b>Another computer</b><span>Laptop or mini PC with touch</span></button>
+    </div>
+  </section>
+
+  <section id="steps" hidden>
+    <h2 id="title"></h2>
+    <div class="connect">
+      <div id="code"></div>
+      <ol id="todo"></ol>
+    </div>
+    <p id="state" class="state"></p>
+    <details id="help">
+      <summary>It does not load</summary>
+      <ul>
+        <li>The device must be on the same network as this PC. A guest Wi-Fi often blocks this.</li>
+        <li>Windows asks once whether Python may use your network. Allow it for private networks. If you said no: Windows Security, Firewall, Allow an app, Python.</li>
+        <li id="others"></li>
+        <li>If this PC gets a new address, open this page and scan the code again.</li>
+      </ul>
+    </details>
+  </section>
+</main>
+<script type="module" src="/static/screens.js"></script>
+</body>
+</html>

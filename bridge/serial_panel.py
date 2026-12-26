@@ -23,6 +23,7 @@ from pathlib import Path
 
 import panel_link
 from callouts import Callouts
+from memory import FILE as MEMORY
 from memory import Memory
 from panel_link import UsbLink, WifiLink, find_port, open_port  # noqa: F401 (the test tools use open_port)
 from tabs import ALL, COMBAT, FLIGHT, JOB, PILOT, SHIP, Tabs, kind
@@ -782,10 +783,12 @@ class SerialPanel:
     """Feeds one panel and passes its button presses to the game. The USB cable comes first; Wi-Fi is used while there
     is no cable, if the panel knows your network and was connected by cable once."""
 
-    def __init__(self, hub, port: str, rate: float):
+    pause = 0.02  # between the pieces of a picture
+
+    def __init__(self, hub, port: str, rate: float, memory: Memory | None = None):
         self.watching: asyncio.Task | None = None  # whether the last mode button did anything
         self.hub, self.want, self.rate = hub, port, rate
-        self.buttons, self.memory = load_buttons(), Memory(None) if hub.mock or port == "off" else Memory()
+        self.buttons, self.memory = load_buttons(), memory or Memory(None if hub.mock or port == "off" else MEMORY)
         self.session: dict = {"memory": self.memory}
         self.link: UsbLink | WifiLink | None = None
         self.ready = self.reading = False
@@ -827,7 +830,7 @@ class SerialPanel:
                     if line.startswith(b">{"):
                         loop.call_soon_threadsafe(lines.put_nowait, line[1:])
         except OSError as err:  # pyserial's errors are OSErrors too
-            if self.reading and link.kind != "USB":
+            if self.reading and link.kind == "Wi-Fi":
                 print(f"[panel] Wi-Fi: {err}", flush=True)
         if self.reading:
             loop.call_soon_threadsafe(lines.put_nowait, None)  # the cable was pulled, or the connection was lost
@@ -919,7 +922,7 @@ class SerialPanel:
         async def send() -> None:
             for m in messages:
                 await asyncio.to_thread(self.write, m)
-                await asyncio.sleep(0.02)
+                await asyncio.sleep(self.pause)
         if self.painting:
             self.painting.cancel()
         self.painting = asyncio.create_task(send())
@@ -934,7 +937,8 @@ class SerialPanel:
         for when, vehicle, _ in self.hub.contracts.wrecks[-3:]:
             if self.last_ship and vehicle == self.last_ship and -5 < when - self.aboard < 300 and when > self.wrecked + 1:
                 self.wrecked = when
-                self.hub.contracts.events.append({"at": when, "what": "lost", "title": self.last_name})
+                if not any(e["what"] == "lost" and e["at"] == when for e in self.hub.contracts.events):  # another screen may have said so
+                    self.hub.contracts.events.append({"at": when, "what": "lost", "title": self.last_name})
         if not boom:
             return
         for when, vehicle, reason in self.hub.contracts.wrecks[-3:]:
@@ -1022,7 +1026,7 @@ class SerialPanel:
             if self.sent_actions is not self.hub.actions:
                 self.sent_actions = self.hub.actions
                 self.sent_tools, self.sent_extra, self.sent_groups = None, {}, None  # they carry each action's flags too
-                if self.can_talk:
+                if self.can_talk and self.link.kind != "Screen":
                     self.voice = voice_commands(self.buttons, self.sent_actions)
                     await asyncio.to_thread(self.write, *voice_messages(self.voice))
             every = {group_of(a) for a in self.sent_actions or ()}
@@ -1137,7 +1141,8 @@ class SerialPanel:
                     return
                 await self.on_line(line)
         except OSError as err:
-            print(f"[panel] {err}", flush=True)
+            if self.link.kind != "Screen":
+                print(f"[panel] {err}", flush=True)
         finally:
             for task in tasks:
                 task.cancel()

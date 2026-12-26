@@ -4,14 +4,16 @@
 StarCitizen.exe  <-- gRPC 127.0.0.1:2942 -->  bridge (Python)  <-- USB or Wi-Fi -->  panel (ESP32-P4)
                                                    |
                                                    +-- http://127.0.0.1:8765/  the same data in a browser
+                                                   +-- port 8766  tablets and phones, only while one is on the list
 ```
 
 The bridge works out every value and sends short messages. The panel draws them and reports touches.
 
 | Folder | Contents |
 |---|---|
-| `bridge/` | `bridge.py` game link and web page, `serial_panel.py` panel, `panel_link.py` USB and Wi-Fi, `tabs.py` which tabs show, `callouts.py` sounds, `earnings.py` contracts and money, `memory.py` per-ship memory, `buttons.json` buttons and phrases |
-| `dashboard/` | Web page |
+| `bridge/` | `bridge.py` game link and web page, `serial_panel.py` panel, `panel_link.py` USB and Wi-Fi, `tabs.py` which tabs show, `callouts.py` sounds, `earnings.py` contracts and money, `memory.py` per-ship memory, `screens.py` tablets, phones and touch monitors, `focus.py` keeps the game active while you touch a monitor, `buttons.json` buttons and phrases |
+| `dashboard/` | Web page, and the Screens page that adds a tablet |
+| `web/` | The panel's pages for a browser: `panel.wasm` is built from `panel/src/ui*.cpp`, `panel.js` draws them |
 | `panel/` | Firmware: Arduino, LVGL 9.5, PlatformIO |
 | `firmware/` | Ready-made firmware and speech models |
 | `assets/sounds/` | Alarms and spoken lines |
@@ -30,6 +32,14 @@ Install [PlatformIO Core](https://docs.platformio.org/en/latest/core/installatio
 ```
 
 This builds `panel/`, copies the result to `firmware/sc-cockpit-panel.bin` and flashes it.
+
+## Build the browser version
+
+Needed after a change to the pages in `panel/src`. Install [Zig](https://ziglang.org/download/) 0.17, build the firmware once, then:
+
+```powershell
+.venv\Scripts\python.exe tools\build_web.py
+```
 
 ## Link
 

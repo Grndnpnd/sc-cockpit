@@ -23,4 +23,4 @@ if (-not $SkipShips) {
     Invoke-Step "Downloading ship pictures from FleetYards.net (about 13 MB, a few minutes)" @("tools\get_ships.py")
 }
 Invoke-Step "Making the panel pictures" @("tools\make_ships.py")
-Write-Host "`nReady. Flash the panel (docs\FLASHING.md), then double-click start.bat." -ForegroundColor Green
+Write-Host "`nReady. Flash the panel (docs\FLASHING.md) or use a tablet (README.md), then double-click start.bat." -ForegroundColor Green

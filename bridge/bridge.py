@@ -40,12 +40,15 @@ except ModuleNotFoundError:
 import game_files  # noqa: E402
 from earnings import Contracts, Earnings  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
+from memory import FILE as SHIPS_FILE  # noqa: E402
+from memory import Memory  # noqa: E402
 from panel_link import KEY_FILE, load_key_text  # noqa: E402
+from screens import LOCAL, Screens, guard, is_local, sign  # noqa: E402
+from serial_panel import SerialPanel  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD = ROOT / "dashboard"
 SECTIONS = ("vehicle", "weapons", "actor", "force_feedback", "turret", "game")
-LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def to_dict(message) -> dict:
@@ -676,9 +679,6 @@ async def mock_loop(hub: Hub) -> None:
 # -- web side ------------------------------------------------------------
 
 def make_app(hub: Hub, panel_key: str | None) -> web.Application:
-    def is_local(request: web.Request) -> bool:
-        return (request.remote or "") in LOCAL_HOSTS
-
     def allowed(request: web.Request) -> bool:
         """Local browsers may press buttons; LAN panels need the panel key."""
         if is_local(request):
@@ -733,15 +733,8 @@ def make_app(hub: Hub, panel_key: str | None) -> web.Application:
             hub.clients.discard(ws)
         return ws
 
-    @web.middleware
-    async def no_cache(request, handler):
-        """Dashboard files change often while building it: never serve a stale copy."""
-        response = await handler(request)
-        if request.path == "/" or request.path.startswith("/static/"):
-            response.headers["Cache-Control"] = "no-cache"
-        return response
-
-    app = web.Application(middlewares=[no_cache])
+    app = web.Application(middlewares=[guard])
+    app.on_response_prepare.append(sign)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/state", api_state)
@@ -759,18 +752,25 @@ async def main() -> None:
     parser.add_argument("--host", default="127.0.0.1",
                         help="where panels connect; 0.0.0.0 lets other screens on your network in")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--screens-port", type=int, default=8766, help="where tablets and phones connect, once you have added one")
     parser.add_argument("--rate", type=float, default=10, help="updates per second to panels")
     parser.add_argument("--panel", default="auto",
                         help="the USB panel's port: auto, a name like COM13, or off")
     args = parser.parse_args()
 
     hub = Hub(mock=args.mock)
-    panel_key = None if args.host in LOCAL_HOSTS else load_key_text()
+    panel_key = None if args.host in LOCAL else load_key_text()
     app = make_app(hub, panel_key)
+    memory = Memory(None if args.mock or args.panel == "off" else SHIPS_FILE)
+    screens = Screens(hub, args.rate, memory, args.screens_port)
+    screens.pages(app, "/screen/")
+    screens.setup(app, DASHBOARD)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     await web.TCPSite(runner, args.host, args.port).start()
-    print(f"[bridge] dashboard on http://127.0.0.1:{args.port}/", flush=True)
+    print(f"[bridge] tablets, phones and touch monitors: http://127.0.0.1:{args.port}/screens", flush=True)
+    print(f"[bridge] dashboard: http://127.0.0.1:{args.port}/", flush=True)
+    await screens.listen()
     if panel_key:
         print(f"[bridge] LAN panels: ws://<this PC>:{args.port}/ws?key=<{KEY_FILE.name}>",
               flush=True)
@@ -782,9 +782,7 @@ async def main() -> None:
         hub.earnings = Earnings(hub.contracts, ROOT / "bridge" / "session.json")
     jobs = [source, broadcast_loop(hub, args.rate), helmet_loop(hub)]
     if args.panel != "off":
-        from serial_panel import SerialPanel
-
-        jobs.append(SerialPanel(hub, args.panel, args.rate).run())
+        jobs.append(SerialPanel(hub, args.panel, args.rate, memory).run())
     await asyncio.gather(*jobs)
 
 

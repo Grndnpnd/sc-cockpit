@@ -7,7 +7,7 @@ SC Cockpit, including the case, is licensed under the [GNU General Public Licens
 | `vendor/make_proto.py`, reads the telemetry schema from the game | [Purzifal/sc_make_proto](https://github.com/Purzifal/sc_make_proto) | GPL-3.0 |
 | Oxanium, the panel's font (`panel/fonts/`, `panel/src/assets/ox*.c`) | [sevmeyer/oxanium](https://github.com/sevmeyer/oxanium) | [OFL 1.1](licenses/Oxanium-OFL.txt) |
 | Material Design Icons (`panel/fonts/`, `panel/src/assets/ic*.c`) | [Pictogrammers](https://pictogrammers.com/library/mdi/) | [Apache 2.0](licenses/Apache-2.0.txt) |
-| In the ready-made firmware: LVGL and ArduinoJson | [lvgl.io](https://lvgl.io), [arduinojson.org](https://arduinojson.org) | MIT |
+| In the ready-made firmware and `web/panel.wasm`: LVGL and ArduinoJson | [lvgl.io](https://lvgl.io), [arduinojson.org](https://arduinojson.org) | MIT |
 | In the ready-made firmware: Arduino core for ESP32, ESP-IDF | [Espressif](https://github.com/espressif/arduino-esp32) | LGPL-2.1, Apache 2.0 |
 | Speech recognition: ESP-SR libraries (in the ready-made firmware) and models (`firmware/sc-cockpit-voice.bin`, `panel/models/`) | [espressif/esp-sr](https://github.com/espressif/esp-sr) | [Espressif MIT](licenses/ESP-SR.txt): for Espressif chips only |
 | Alarms and spoken lines (`assets/sounds/`) | Made with [ElevenLabs](https://elevenlabs.io) for this project | |

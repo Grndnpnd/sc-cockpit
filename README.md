@@ -1,7 +1,8 @@
 # SC Cockpit
 
 A 9-inch touch panel for Star Citizen. It shows live ship data and presses ship buttons through the game's own telemetry
-service. USB or Wi-Fi, sounds, voice commands, and a 3D-printed desk case.
+service. USB or Wi-Fi, sounds, voice commands, and a 3D-printed desk case. The same pages also run on an iPad, phone or touch
+monitor.
 
 [![Demo](docs/img/demo.gif)](https://github.com/Grndnpnd/sc-cockpit/raw/main/docs/demo.mp4)
 
@@ -23,11 +24,12 @@ Screens show made-up flight data.
 - **Pilot page:** vitals, helmet, contract, events, and aUEC earned per session and per hour.
 - **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud. Turn
   it on under the gear, Voice commands; the panel lists every phrase there.
+- **Other screens:** use a tablet, phone or touch monitor instead of the panel, or next to it.
 - **Second tap** for anything dangerous: eject, self-destruct, jettison, engines or power off.
 
 ## Requirements
 
-- The panel and case parts in [BOM.md](BOM.md). No soldering.
+- The panel and case parts in [BOM.md](BOM.md), no soldering. Or a tablet, phone or touch monitor.
 - Windows, Star Citizen 5.0 or newer, [Python](https://www.python.org/downloads/) 3.10 or newer.
 
 ## Install
@@ -40,7 +42,7 @@ Screens show made-up flight data.
    ```
 
    It takes a few minutes and ends with "Ready." If it can't find the game, set `$env:SC_LIVE_DIR = "D:\Games\StarCitizen\LIVE"` first.
-3. [Flash the panel](docs/FLASHING.md).
+3. [Flash the panel](docs/FLASHING.md), or skip this for a [tablet, phone or touch monitor](#tablet-phone-or-touch-monitor).
 4. In the game's Options, turn on **Game Telemetry** and **Trigger Actions**.
 5. Run `start.bat`. Use `start.bat --mock` to try it without the game.
 6. [Print the case](case/README.md).
@@ -49,6 +51,16 @@ Run `setup.ps1` again after a game patch.
 
 **Wi-Fi:** connect once by USB with the bridge running, then tap the gear and choose a 2.4 GHz network. USB is used whenever
 it is plugged in.
+
+## Tablet, phone or touch monitor
+
+1. Run `start.bat` and open http://127.0.0.1:8765/screens on the PC.
+2. Pick the type of screen and follow the steps. Tablets and phones connect with a QR code.
+
+- Needs iPadOS or iOS 16.4, or a current Chrome or Edge.
+- Several screens can run at once, each on its own page.
+- A touch monitor on the gaming PC does not take the keyboard or stick away from the game. Run the game in Borderless.
+- Voice commands and battery level are only on the panel.
 
 ## Configure
 
@@ -65,7 +77,8 @@ never reports the doors as locked.
 
 ## Privacy
 
-Data stays between your PC and the panel, encrypted over Wi-Fi. The microphone is off until you turn on voice commands. The
+Data stays between your PC and your screens. The panel's Wi-Fi is encrypted. Tablets and phones use plain HTTP on your home
+network: others on it could read the flight data, but can't press buttons without the screen's key. The microphone is off until you turn on voice commands. The
 bridge reads the telemetry passphrase and `Game.log` from your game folder and sends them nowhere. The Wi-Fi password is stored
 unencrypted on the panel.
 
