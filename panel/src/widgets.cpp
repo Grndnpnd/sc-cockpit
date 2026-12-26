@@ -637,6 +637,18 @@ void Ring::tick() { if (level.step(0.15f)) lv_obj_invalidate(o); }
 // Half the side of the square that fits inside the two rings: stars stay in it, so the rings are not repainted.
 static int starBox(lv_obj_t *o) { return (lv_obj_get_width(o) / 2 - 17) * 0.70f; }
 
+// From a star's tail to its tip, counted from the middle. False when it is not drawn.
+static bool starAt(const Warp *w, int i, int edge, float at[4]) {
+  float r = w->d[i] * w->d[i] * w->radius, tail = min(r * 0.9f, 1.5f + w->speed.now * 14 * w->d[i]);
+  float c = cosf(w->a[i]), s = sinf(w->a[i]);
+  if (w->rings) {  // leave the middle clear for the countdown
+    if (r < 32) return false;
+    tail = min(tail, r - 30);
+  }
+  at[0] = c * (r - tail); at[1] = s * (r - tail); at[2] = c * r; at[3] = s * r;
+  return fabsf(at[2]) <= edge - 2 && fabsf(at[3]) <= edge - 2;
+}
+
 static void onWarp(lv_event_t *e) {
   Warp *w = (Warp *)lv_event_get_user_data(e);
   lv_layer_t *l = lv_event_get_layer(e);
@@ -645,15 +657,12 @@ static void onWarp(lv_event_t *e) {
   int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
   int edge = w->rings ? starBox(w->o) : 2000;
   for (int i = 0; i < w->count; i++) {
-    float r = w->d[i] * w->d[i] * w->radius, tail = min(r * 0.9f, 1.5f + w->speed.now * 14 * w->d[i]);
-    float c = cosf(w->a[i]), s = sinf(w->a[i]);
-    if (w->rings) {  // leave the middle clear for the countdown
-      if (r < 32) continue;
-      tail = min(tail, r - 30);
-    }
-    if (fabsf(c * r) > edge - 2 || fabsf(s * r) > edge - 2) continue;
+    float p[4];
+    if (!starAt(w, i, edge, p)) continue;
+    if (max(p[0], p[2]) + cx + 3 < l->_clip_area.x1 || min(p[0], p[2]) + cx - 3 > l->_clip_area.x2 ||
+        max(p[1], p[3]) + cy + 3 < l->_clip_area.y1 || min(p[1], p[3]) + cy - 3 > l->_clip_area.y2) continue;
     lv_opa_t opa = (lv_opa_t)constrain(w->d[i] * 330, 20.0f, 255.0f);
-    line(l, cx + c * (r - tail), cy + s * (r - tail), cx + c * r, cy + s * r, i % 3 ? 0xBFE9FF : g_accent, w->d[i] > 0.6f ? 2 : 1, opa);
+    line(l, cx + p[0], cy + p[1], cx + p[2], cy + p[3], i % 3 ? 0xBFE9FF : g_accent, w->d[i] > 0.6f ? 2 : 1, opa);
   }
   if (!w->rings) return;
   int r = lv_area_get_width(&a) / 2 - 1;
@@ -673,14 +682,29 @@ void Warp::tick(float dt) {
   float spoolWas = spool.now, calWas = cal.now;
   speed.step(0.06f);
   spool.step(); cal.step();
-  for (int i = 0; i < count; i++) {
-    d[i] += dt * (0.12f + speed.now * 0.9f) * (0.4f + d[i]);
-    if (d[i] > 1) { d[i] = 0.05f + random(200) / 1000.0f; a[i] = random(6283) / 1000.0f; }
-  }
-  if (!rings) { lv_obj_invalidate(o); return; }
   lv_area_t b;
   lv_obj_get_coords(o, &b);
   int cx = (b.x1 + b.x2) / 2, cy = (b.y1 + b.y2) / 2, r = lv_area_get_width(&b) / 2 - 1;
+  // Over the whole screen, a fifth of the stars take their step in each frame, and only their spots are repainted.
+  // LVGL keeps 32 spots; with more it repaints everything, which takes a sixth of a second.
+  int step = rings ? 1 : 5;
+  turn = (turn + 1) % step;
+  for (int i = turn; i < count; i += step) {
+    float was[4], is[4];
+    if (!rings) starAt(this, i, 2000, was);
+    d[i] += step * dt * (0.12f + speed.now * 0.9f) * (0.4f + d[i]);
+    bool reborn = d[i] > 1;
+    if (reborn) { d[i] = 0.05f + random(200) / 1000.0f; a[i] = random(6283) / 1000.0f; }
+    if (rings) continue;
+    starAt(this, i, 2000, is);
+    auto spot = [&](const float *p, const float *q) {
+      redraw(o, cx + min(min(p[0], p[2]), min(q[0], q[2])) - 3, cy + min(min(p[1], p[3]), min(q[1], q[3])) - 3,
+             cx + max(max(p[0], p[2]), max(q[0], q[2])) + 3, cy + max(max(p[1], p[3]), max(q[1], q[3])) + 3);
+    };
+    spot(was, reborn ? was : is);
+    if (reborn) spot(is, is);
+  }
+  if (!rings) return;
   int edge = starBox(o);
   redraw(o, cx - edge, cy - edge, cx + edge, cy + edge);
   if (spool.now != spoolWas) redrawArc(o, cx, cy, r, r - 9, 270 + 360 * spoolWas, 270 + 360 * spool.now);

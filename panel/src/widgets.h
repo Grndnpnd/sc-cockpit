@@ -190,7 +190,7 @@ struct Warp {  // stars flying past; speed follows the quantum drive
   lv_obj_t *o = nullptr;
   float a[N], d[N];
   Glide speed, spool, cal;
-  int count = 60, radius = 78;
+  int count = 60, radius = 78, turn = 0;
   bool rings = true;
   void make(lv_obj_t *parent, int x, int y, int w, int h, int stars, int radius, bool rings);
   void tick(float dt);

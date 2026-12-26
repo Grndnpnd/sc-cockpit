@@ -16,7 +16,8 @@ static const int TOP_H = 48, PAGE_H = 600 - TOP_H, PAGES = 6;
 enum { FLIGHT, SHIP, PILOT, ALL, COMBAT, JOB };  // COMBAT is also the Turret tab; the bridge names them (tabs.py)
 static const int FLIGHT_N = 16, SHIP_N = 10, PILOT_N = 6, TOOL_N = 12, COMBAT_N = 16, JOB_N = 12;
 
-static lv_obj_t *s_page[PAGES], *s_nav[PAGES], *s_dot, *s_toast, *s_offline, *s_offlineWords;
+static lv_obj_t *s_page[PAGES], *s_nav[PAGES], *s_dot, *s_toast, *s_logo, *s_logoName;
+static lv_obj_t *s_online, *s_offline;  // two screens: LVGL would also draw whatever lies under a page that covers it
 static Text s_navText[PAGES], s_navIcon[PAGES], s_role;
 static int s_order[PAGES], s_tabN, s_current = -1, s_before = -1;
 static bool s_picked;  // you chose a tab yourself: shooting or a hit must not take it away
@@ -162,6 +163,8 @@ static void onSwipe(lv_event_t *) {
   }
 }
 
+static void openSettings(lv_event_t *) { soundPlay("tap"); uiSettings(true); }
+
 static void gear(lv_obj_t *p, int x, int y, BatteryPill &pill) {
   lv_obj_t *b = box(p, x, y, 48, 40, CELL, 4);
   border(b, LINE);
@@ -171,7 +174,7 @@ static void gear(lv_obj_t *p, int x, int y, BatteryPill &pill) {
   lv_obj_align(i, LV_ALIGN_CENTER, 0, 0);
   lv_obj_set_user_data(b, i);
   pill.make(b, 2, 20);
-  lv_obj_add_event_cb(b, [](lv_event_t *) { soundPlay("tap"); uiSettings(true); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(b, openSettings, LV_EVENT_CLICKED, nullptr);
 }
 
 void uiBattery() {
@@ -1023,7 +1026,7 @@ static void setAlert(JsonArrayConst a) {
 }
 
 void uiState(JsonObjectConst s) {
-  hide(s_offline, true);
+  if (!uiOnline()) lv_screen_load(s_online);
   setAccent(s["ac"] | 0x3FD0E6);
   static int linkLevel = -1, seat = -1;
   int lc = s["lc"] | 0;
@@ -1101,7 +1104,7 @@ static void toast(const char *text, uint32_t color, uint32_t edge, uint32_t ms) 
   s_toastFor = ms;
 }
 
-bool uiOnline() { return lv_obj_has_flag(s_offline, LV_OBJ_FLAG_HIDDEN); }
+bool uiOnline() { return lv_screen_active() == s_online; }
 
 void uiListening(bool on) {
   if (on) toast("Listening...", AMBER, AMBER, 8000);
@@ -1114,7 +1117,11 @@ void uiResult(bool ok, const char *text) {
 
 void uiOffline(const char *why) {
   s_offlineText.set(why);
-  hide(s_offline, false);
+  lv_point_t name, text;
+  lv_text_get_size(&name, "SC COCKPIT", &ox30, 14, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&text, why, &ox16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  if (int w = max(name.x, text.x); w != lv_obj_get_width(s_logo)) lv_obj_set_width(s_logo, w);  // so the words touch the edge
+  if (uiOnline()) lv_screen_load(s_offline);
 }
 
 // ---------- motion ----------
@@ -1213,17 +1220,33 @@ static void animatePilot(float dt) {
   for (Ring &r : s_vital) r.tick();
 }
 
+// The old DVD player's screen saver. It is there for a reason: a still picture for hours marks an LCD.
+static void bounce(float dt) {
+  static const uint32_t PAINT[] = {0x3FD0E6, GREEN, AMBER, 0xB58CFF, 0xFF7AC0, 0x5C9BFF};
+  static float x = 340, y = 180, vx = 60, vy = 60;
+  static uint8_t paint;
+  if (lv_display_get_inactive_time(nullptr) < 3000) return;  // touched: hold still, so the gear is easy to hit
+  float right = 1024 - lv_obj_get_width(s_logo), bottom = 600 - lv_obj_get_height(s_logo);
+  x += vx * dt;
+  y += vy * dt;
+  bool hit = x <= 0 || x >= right || y <= 0 || y >= bottom;
+  if (x <= 0) vx = fabsf(vx); else if (x >= right) vx = -fabsf(vx);
+  if (y <= 0) vy = fabsf(vy); else if (y >= bottom) vy = -fabsf(vy);
+  x = constrain(x, 0.0f, right);
+  y = constrain(y, 0.0f, bottom);
+  lv_obj_set_pos(s_logo, (int)x, (int)y);
+  if (hit) lv_obj_set_style_text_color(s_logoName, C(PAINT[paint = (paint + 1) % 6]), 0);
+}
+
 static void animate(lv_timer_t *) {  // 30 times a second
   static uint32_t last;
   uint32_t now = millis();
   float dt = min((now - last) / 1000.0f, 0.2f);
   last = now;
   for (BatteryPill &p : s_pill) p.tick();
-  if (!lv_obj_has_flag(s_offline, LV_OBJ_FLAG_HIDDEN)) {
+  if (!uiOnline()) {
     s_space.tick(dt);
-    static float clock;  // the words and the gear wander over the whole screen: a still picture for hours marks an LCD
-    clock += dt;
-    lv_obj_set_pos(s_offlineWords, 262 + (int)(250 * sinf(clock * 0.0157f)), 220 + (int)(210 * sinf(clock * 0.0097f)));
+    bounce(dt);
     return;
   }
   s_alt.step(0.25f, 0.2f);
@@ -1271,7 +1294,7 @@ void uiBegin(PressHandler onPress, const char *version) {
   buttonsBegin(onPress);
   lv_style_init(&g_accentText);
   lv_style_set_text_color(&g_accentText, C(g_accent));
-  lv_obj_t *scr = lv_screen_active();
+  lv_obj_t *scr = s_online = lv_screen_active();
   lv_obj_set_style_bg_color(scr, C(BG), 0);
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -1293,16 +1316,19 @@ void uiBegin(PressHandler onPress, const char *version) {
   s_toastText.o = label(s_toast, 8, 10, 444, &ox16, TEXT, "", LV_TEXT_ALIGN_CENTER);
   hide(s_toast, true);
 
-  s_offline = box(lv_layer_top(), 0, 0, 1024, 600, 0x020406);
+  s_offline = box(nullptr, 0, 0, 1024, 600, 0x020406);
   s_space.make(s_offline, 0, 0, 1024, 600, 90, 600, false);
   s_space.speed.now = s_space.speed.target = 0.35f;
-  s_offlineWords = box(s_offline, 262, 220, 500, 160, 0);
-  lv_obj_set_style_bg_opa(s_offlineWords, LV_OPA_TRANSP, 0);
-  lv_obj_remove_flag(s_offlineWords, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_t *t = label(s_offlineWords, 0, 42, 500, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
-  lv_obj_set_style_text_letter_space(t, 14, 0);
-  s_offlineText.o = label(s_offlineWords, 0, 92, 500, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
-  gear(s_offlineWords, 226, 118, s_pill[1]);
+  s_logo = box(s_offline, 340, 180, 300, 114, 0);
+  lv_obj_set_style_bg_opa(s_logo, LV_OPA_TRANSP, 0);
+  lv_obj_add_event_cb(s_logo, openSettings, LV_EVENT_CLICKED, nullptr);  // all of it: a moving gear alone is easy to miss
+  s_logoName = label(s_logo, 0, 0, 0, &ox30, 0, "SC COCKPIT", LV_TEXT_ALIGN_CENTER);
+  lv_obj_align(s_logoName, LV_ALIGN_TOP_MID, 0, 0);
+  lv_obj_set_style_text_letter_space(s_logoName, 14, 0);
+  s_offlineText.o = label(s_logo, 0, 46, 0, &ox16, MUTED, "", LV_TEXT_ALIGN_CENTER);
+  lv_obj_align(s_offlineText.o, LV_ALIGN_TOP_MID, 0, 46);
+  gear(s_logo, 0, 74, s_pill[1]);
+  lv_obj_align(lv_obj_get_parent(s_pill[1].o), LV_ALIGN_TOP_MID, 0, 74);
   uiSettingsBegin(version);
 
   uiActionsEnd();
