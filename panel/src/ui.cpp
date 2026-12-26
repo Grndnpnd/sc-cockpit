@@ -1130,9 +1130,10 @@ void uiListening(bool on) {
   else s_toastFor = 0;
 }
 
-void uiToastUp() { lv_obj_set_y(s_toast, 4); lv_obj_move_foreground(s_toast); }
+void uiToastOff() { s_toastFor = 0; }
 
 void uiResult(bool ok, const char *text) {
+  if (ok && uiBoomShown()) return;  // that page says it bigger
   toast(text, ok ? GREEN : RED, ok ? 0x1D4A2E : RED, 2000);
 }
 

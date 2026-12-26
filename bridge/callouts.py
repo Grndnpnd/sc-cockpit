@@ -77,6 +77,7 @@ class Callouts:
         self.lost: set[int] = set()  # the shield sides that are gone
         self.filling = True  # shields that were just switched on start from nothing
         self.hulls: list[tuple] = []  # (when, how much) over the last two seconds
+        self.down_at = -1e9  # shields down was said
         self.blow: tuple = (-1e9, None)  # a big part of the hull gone at once
         self.sides, self.short, self.short_at = [], False, None  # some stop short of full: too little power
         self.still_bare = False  # switched off since a fight that is over
@@ -169,11 +170,13 @@ class Callouts:
             if steady and not self.filling:
                 if self.shields_out.crossed(level, quiet):
                     self.shields.said = True
+                    self.down_at = now
                     out += ["alarm", "shields_down"]
                 elif self.shields.crossed(level, quiet):
                     out.append("shields_low")
-            if level > 0.15 or now - self.fought_at < FIGHT:
+            if self.filling and (level > 0.15 or now - self.fought_at < FIGHT):
                 self.filling = False
+                self.shields_out.said = level > 0.15 or now - self.down_at < 90  # shot at before they were up: that is worth the alarm
             charging = (d.get("ld") or self.filling) and now - self.fought_at > FIGHT  # starting up is no alarm, also when you lift off early
             self.shields_gone = bool(steady) and not charging and level <= (0.15 if self.shields_gone else 0.02)
             # Some of the four sides. All four empty is SHIELDS DOWN, and four that are equal are only charging.
@@ -205,6 +208,7 @@ class Callouts:
                 if now - self.bare_at > 3 and self.bare < 1 + fight:
                     self.bare = 1 + fight
                     if fight:
+                        self.down_at = now
                         out += ["alarm", "shields_down"]
                     else:
                         self.news = (now, ["SHIELDS OFF", "Tap Shields to switch them on", AMBER])
@@ -229,7 +233,7 @@ class Callouts:
                 self.hull.said = True
                 self.critical_at = now
                 out += ["alarm", "hull_critical"]
-            elif self.hull.crossed(d.get("hu"), quiet) and "hull_damaged" not in out:
+            elif self.hull.crossed(d.get("hu"), quiet) and now - self.blow[0] > 5:
                 out.append("hull_damaged")
             if self.fuel.crossed(d.get("h2") if engines else None, quiet, now):  # reads empty while the engines are off
                 out.append("fuel_low")
@@ -278,7 +282,7 @@ class Callouts:
         # Only the game's log knows when a contract ends: one of one objectives done is often just the first step.
         if (done := d.get("cf")) and done[0] != self.done:  # only sent for a few seconds after it happened
             self.done = done[0]
-            out.append("contract_done")
+            out += ["contract_done"] if done[2:] != [0] else []  # nothing to cheer when it paid nothing
             self.news = (now, ["CONTRACT COMPLETE", done[1], GREEN] if done[2:] != [0] else ["CONTRACT CLOSED", done[1], AMBER])
         return out
 

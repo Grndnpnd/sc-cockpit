@@ -119,13 +119,16 @@ void uiBoomBegin(lv_obj_t *screen) {
   static Button stop, away;
   button(stop, s_boom, 510, 322, 440, 110, "v_self_destruct", "STOP", 2);  // a second tap: the same action starts one
   lv_obj_set_style_text_font(stop.text, &ox30, 0);
-  lv_obj_set_style_bg_color(stop.o, C(0x8E1B1B), 0);
+  stop.bright = 0x8E1B1B;
+  lv_obj_set_style_bg_color(stop.o, C(stop.bright), 0);
   lv_obj_set_style_border_color(stop.o, C(WHITE), 0);
   button(away, s_boom, 510, 452, 440, 60, "@boomhide", "Show the cockpit");
   label(s_boom, 40, 540, 944, &ox16, MUTED, "Already stopped it with a key? Then do not tap STOP, it would start again. Tap Show the cockpit.",
         LV_TEXT_ALIGN_CENTER);
   hide(s_boom, true);
 }
+
+bool uiBoomShown() { return s_boomOn && !s_boomHidden; }
 
 void uiBoomHide() {
   s_boomHidden = true;
@@ -138,10 +141,9 @@ void uiBoom(JsonArrayConst a) {  // [seconds since it was started, how long it t
     s_boomOn = on;
     s_boomHidden = false;
     hide(s_boom, !on);
-    if (on) { lv_obj_move_foreground(s_boom); soundPlay("alarm"); }
+    if (on) { lv_obj_move_foreground(s_boom); uiToastOff(); soundPlay("alarm"); }
   }
   if (!on) return;
-  if (!s_boomHidden) uiToastUp();
   int since = a[0] | 0, takes = a[1] | 0;
   char t[16];
   snprintf(t, sizeof t, "%d", takes ? max(0, takes - since) : since);

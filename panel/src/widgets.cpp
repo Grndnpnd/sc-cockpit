@@ -170,6 +170,7 @@ void buttonsDisarm(bool onlyIfOld) {
   s_armed->state = -2;
   s_armed->lamp(max(was, 0));
   s_armed->state = was;
+  if (s_armed->bright) lv_obj_set_style_bg_color(s_armed->o, C(s_armed->bright), 0), lv_obj_set_style_border_color(s_armed->o, C(WHITE), 0);
   s_armed = nullptr;
 }
 
@@ -193,7 +194,7 @@ static void onButton(lv_event_t *e) {
     b->armedAt = millis();
     soundPlay("arm");
     bool cut = b->flags & FLAG_QUIET;  // power, engines, shields, weapons: say that the next tap switches it off
-    lv_label_set_text(b->text, b->look == LOOK_ICON ? cut ? "SWITCH OFF?" : b->name == "v_self_destruct" ? "BLOW UP?" : "TAP AGAIN" : b->title == "STOP" ? "TAP AGAIN\nTO STOP" : cut ? "TAP AGAIN TO\nSWITCH OFF" : "TAP AGAIN\nTO CONFIRM");
+    lv_label_set_text(b->text, b->look == LOOK_ICON ? cut ? "SWITCH OFF?" : b->name == "v_self_destruct" ? b->title == "Destruct" ? "BLOW UP?" : "STOP IT?" : "TAP AGAIN" : b->title == "STOP" ? "TAP AGAIN\nTO STOP" : cut ? "TAP AGAIN TO\nSWITCH OFF" : "TAP AGAIN\nTO CONFIRM");
     lv_obj_set_style_bg_color(b->o, C(0x7A1414), 0);
     return;
   }

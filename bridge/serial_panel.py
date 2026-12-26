@@ -247,7 +247,7 @@ def fit(snap: dict, buttons: dict, session: dict) -> dict:
     state = (ship.get("flight") or {}).get("state") or {}
     has = {part: state.get(part) is not None for part in ("vtol", "transformation")}
     cargo = model(ship["class_name"]) in buttons["tools"]["cargo"]["ships"]
-    key = (kind(ship), *has.values(), cargo)
+    key = (kind(ship), *has.values(), cargo, bool(snap.get("boom")))
     if session.get("fit", (None,))[0] == key:
         return session["fit"][1]
     swaps = {**buttons["swap"]["ground"], **(buttons["swap"]["suit"] if key[0] == "suit" else {})} if key[0] else {}
@@ -262,6 +262,8 @@ def fit(snap: dict, buttons: dict, session: dict) -> dict:
         return b
     out = {**buttons, **{page: [put(page, b) for b in buttons[page]] for page in ("flight", "ship", "combat", "scan")}}
     out["pilot"] = [buttons["swap"]["seated"].get(b["action"], b) for b in buttons["pilot"]]
+    if snap.get("boom"):  # the same button stops it
+        out["pilot"] = [{**b, "label": "Stop it"} if b["action"] == "v_self_destruct" else b for b in out["pilot"]]
     out["tools"] = {k: {**group, "buttons": [put(k, b) for b in group["buttons"]]} if "buttons" in group else group
                     for k, group in buttons["tools"].items()}
     session["fit"] = (key, out)
@@ -551,7 +553,7 @@ def digest(snap: dict, buttons: dict, session: dict | None = None, tools: list[d
         out["sdn"] = [since, takes] if seat_of(st) == (boom[1] or "?") else None
         out["sdt"] = [f"SELF DESTRUCT  {max(0, takes - since) if takes else since}{'' if takes else ' s ago'}",
                       "Unless you stopped it with a key" if out["sdn"] else "Get away from the ship", RED + 4]
-    elif snap["server_time"] - (snap.get("boom_off") or 0) < 10:
+    elif snap.get("boom_off") and snap["server_time"] - snap["boom_off"] < 10:
         out["sdt"] = ["SELF DESTRUCT STOPPED?", "Check the game's own countdown", AMBER]
 
     # button lights
@@ -595,8 +597,13 @@ def warn(values: dict, callouts: Callouts, session: dict | None = None) -> None:
         session["engines_out"] = bool(session.get("units")) and (callouts.banner or [""])[0] in ("ENGINES OUT", "NO ENGINES", "NO POWER")
     if callouts.banner:
         values["wa"] = callouts.banner
-    if values.get("sdt"):  # while you run for the door, or when the big page is put away
-        values["wa"] = values.pop("sdt")
+        if callouts.banner[0] in ("ENGINES OUT", "NO ENGINES", "NO POWER"):  # the game leaves these lights dark
+            for i in (0, 2, 3) if "POWER" in callouts.banner[1].upper() else (2,):
+                values["an"][i] = RED
+    if line := values.pop("sdt", None):  # while you run for the door, or when the big page is put away
+        first, _, level = (callouts.banner or ["", "", OFF])[:3]
+        if not (first.startswith(("MISSILE", "LOCK ON YOU")) or line[2] == AMBER and level & 3 == RED):
+            values["wa"] = line
 
 
 @functools.lru_cache(maxsize=64)
@@ -749,7 +756,8 @@ def money_message(earnings) -> dict:
 
 
 # The panel turns letters into sounds by rule and gets these wrong. Spelled like this it hears them.
-SOUNDS_LIKE = {"A T C": "EIGHTY SEE", "V TOL": "VEE TALL", "A": "UH", "AREA": "AIRY UH", "LIMITER": "LIMIT ER", "DECOUPLED": "DEE COUPLED"}
+SOUNDS_LIKE = {"A T C": "EIGHTY SEE", "V TOL": "VEE TALL", "A": "UH", "AREA": "AIRY UH", "LIMITER": "LIMIT ER", "DECOUPLED": "DEE COUPLED",
+               "MINING": "MY NING", "SAY HI": "SEY HIGH"}
 
 
 def as_heard(say: str) -> str:
@@ -925,13 +933,13 @@ class SerialPanel:
         if ship.get("class_name"):
             self.last_ship, self.last_name, self.aboard = ship["class_name"], plain(ship.get("name")), snap["server_time"]
         for when, vehicle, _ in self.hub.contracts.wrecks[-3:]:
-            if self.last_ship and vehicle.startswith(self.last_ship) and -5 < when - self.aboard < 300 and when > self.wrecked + 1:
+            if self.last_ship and vehicle == self.last_ship and -5 < when - self.aboard < 300 and when > self.wrecked + 1:
                 self.wrecked = when
                 self.hub.contracts.events.append({"at": when, "what": "lost", "title": self.last_name})
         if not boom:
             return
         for when, vehicle, reason in self.hub.contracts.wrecks[-3:]:
-            if reason == "SelfDestruct" and when > boom[0] and self.last_ship and vehicle.startswith(self.last_ship):
+            if reason == "SelfDestruct" and when > boom[0] and vehicle == self.last_ship:
                 self.memory.put(self.last_ship, "fuse", round(when - boom[0]))
                 self.hub.boom = snap["boom"] = None
                 return

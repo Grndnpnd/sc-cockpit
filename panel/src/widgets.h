@@ -81,6 +81,7 @@ struct Button {
   std::string name, title;
   bool ignore = false;  // this touch began right after the page changed by itself
   int flags = 0, state = -1;
+  uint32_t bright = 0;  // its own colour at rest, with a white edge
   uint32_t pressedAt = 0, armedAt = 0;
   void make(lv_obj_t *parent, int x, int y, int w, int h, ButtonLook how);
   void assign(const char *action, const char *label, int flags, const char *icon);

@@ -12,7 +12,8 @@ from pathlib import Path
 
 NOTICE = re.compile(rb'^<([\d\-T:.]+)Z> \[Notice\] <SHUDEvent_OnNotification> Added notification "(Contract (?:Accepted|Shared)|Awarded)[: ]+(.*?)(?:: )?" \[\d+\].*?MissionId: \[([\w-]+)\]')
 ENDED = re.compile(rb"^<([\d\-T:.]+)Z> \[Notice\] <EndMission> .*?MissionId\[([\w-]+)\].*?CompletionType\[(\w+)\]")
-WRECKED = re.compile(rb"^<([\d\-T:.]+)Z> \[Notice\] <Vehicle Destroyed> Vehicle '([^']+)' .*?reason \[(\w+)\]")
+WRECKED = re.compile(rb"^<([\d\-T:.]+)Z> \[Notice\] <Vehicle Destroyed> Vehicle '([^']+)' .*?class '([^']+)' \(owner .*?\[(\d+)\], driver .*?reason \[(\w+)\]")
+ME = re.compile(rb"<AccountLoginCharacterStatus_Character> .*? geid (\d+) ")
 HOW = {"Complete": "complete", "Fail": "failed", "Abandon": "dropped"}
 PAID = (-3, 6)  # a payout comes this many seconds around the end of its contract
 AWAY = 3600  # out of the game for longer than this: the next time is a new session
@@ -29,7 +30,8 @@ class Contracts:
     def __init__(self):
         self.titles: dict[str, str] = {}
         self.events: list[dict] = []  # {"at", "what": accepted/complete/failed/dropped/award, "title" or "amount"}
-        self.wrecks: list[tuple[float, str, str]] = []  # (when, vehicle, reason)
+        self.wrecks: list[tuple[float, str, str]] = []  # (when, ship, reason), only your own
+        self.me = b""  # your number in the log
 
     def line(self, line: bytes) -> bool:
         if match := NOTICE.search(line):
@@ -51,7 +53,11 @@ class Contracts:
                 return False
             self.events.append({"at": seconds(when.encode()), "what": HOW[how], "title": self.titles.pop(mission)})
         elif match := WRECKED.search(line):
-            self.wrecks.append((seconds(match[1]), match[2].decode(), match[3].decode()))
+            if match[4] != b"0" and match[4] == (self.me or match[4]):  # 0 is a ship without a player
+                self.wrecks.append((seconds(match[1]), match[3].decode(), match[5].decode()))
+        elif match := ME.search(line):
+            self.me = match[1]
+            return False
         else:
             return False
         return True
@@ -63,6 +69,7 @@ class Earnings:
     def __init__(self, contracts: Contracts, file: Path | None = None):
         self.contracts, self.file, self.saved = contracts, file, 0.0
         self.version = 0
+        self.watched = 0.0  # since when every change of the balance was seen
         self.reset(0)
         try:
             if file:
@@ -96,7 +103,9 @@ class Earnings:
                 self.spent -= change
             self.version += 1
         self.balance = balance
-        if now - self.last < 5:
+        if now - self.last > 5:
+            self.watched = now
+        else:
             self.played += max(0.0, now - self.last)
         self.last = now
         if self.file and now - self.saved > 30:
@@ -144,7 +153,7 @@ class Earnings:
                 continue
             awards = [0, 0]
             money = self.paid(e) if e["what"] == "complete" else 0
-            unpaid = e["what"] == "complete" and not money and self.last - e["at"] > PAID[1]
+            unpaid = e["what"] == "complete" and not money and e["at"] > self.watched and self.last - e["at"] > PAID[1]
             out.append((e["at"], f"{e['what']}{f' +{money:,}' if money else ', no pay seen' if unpaid else ''}: {e['title']}"))
         return out
 
