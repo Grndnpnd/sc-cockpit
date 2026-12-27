@@ -28,7 +28,7 @@ static Text s_alertTop, s_alertSub;
 static int s_alertLevel = -1, s_tabsX = 668;
 static uint32_t s_movedAt;  // when the page last changed by itself
 static lv_obj_t *s_pin;  // behind the place, with a marker: opens your saved spots
-static Text s_link, s_ship, s_maker, s_place, s_path, s_server, s_serverSub, s_toastText, s_offlineText;
+static Text s_pinIcon, s_link, s_ship, s_maker, s_place, s_path, s_server, s_serverSub, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
     s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_salvage[2], s_resetG;
 
@@ -215,7 +215,7 @@ static void buildTop(lv_obj_t *scr) {
   s_maker.o = label(t, 156, 28, 146, &ox14, MUTED);
   s_pin = box(t, 304, 4, 232, 40, PANEL, 4);
   lv_obj_set_style_bg_color(s_pin, C(0x1F4C5A), LV_STATE_PRESSED);
-  label(s_pin, 1, 9, 22, &ic20, MUTED, IC_PIN);
+  s_pinIcon.o = label(s_pin, 1, 9, 22, &ic20, MUTED, IC_PIN);
   lv_obj_add_event_cb(s_pin, [](lv_event_t *) { soundPlay("tap"); uiSpotsOpen(true); }, LV_EVENT_CLICKED, nullptr);
   hide(s_pin, true);
   s_place.o = label(t, 306, 5, 232, &ox20, TEXT);
@@ -843,6 +843,7 @@ static void setFlight(JsonObjectConst s, bool ship) {
   s_dial.boost.target = s["br"] | 0.0f;
   s_dial.boosting = s["bx"] | 0;
   s_tape.target = s["hd"] | 0.0f;
+  s_tape.setMark(s["gd"] | -1.0f);
   s_h2.set(s["h2"] | -1.0f);
   s_qt.set(s["qf"] | -1.0f);
   int from = s["ar"] | 0;  // 0 sea level, 1 radar, 2 nothing below
@@ -1079,6 +1080,7 @@ void uiState(JsonObjectConst s) {
   }
   s_maker.set(s["mk"] | "");
   s_place.set(s["lo"] | "");
+  s_pinIcon.tint(s["gd"].isNull() ? MUTED : AMBER);  // amber: this is the spot you are guided to, not where you are
   s_path.set(s["lp"] | "");
   JsonArrayConst server = s["si"];  // [speed, ping, level]
   s_server.set(server[0] | "NO SERVER DATA");

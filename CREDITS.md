@@ -5,6 +5,7 @@ SC Cockpit, including the case, is licensed under the [GNU General Public Licens
 | What | From | License |
 |---|---|---|
 | `vendor/make_proto.py`, reads the telemetry schema from the game | [Purzifal/sc_make_proto](https://github.com/Purzifal/sc_make_proto) | GPL-3.0 |
+| `bridge/bodies.json`, where planets and moons are and how fast they turn (Nyx I is our own measurement) | [dydrmr/VerseTime](https://github.com/dydrmr/VerseTime) | GPL-3.0 |
 | Oxanium, the panel's font (`panel/fonts/`, `panel/src/assets/ox*.c`) | [sevmeyer/oxanium](https://github.com/sevmeyer/oxanium) | [OFL 1.1](licenses/Oxanium-OFL.txt) |
 | Material Design Icons (`panel/fonts/`, `panel/src/assets/ic*.c`) | [Pictogrammers](https://pictogrammers.com/library/mdi/) | [Apache 2.0](licenses/Apache-2.0.txt) |
 | In the ready-made firmware and `web/panel.wasm`: LVGL and ArduinoJson | [lvgl.io](https://lvgl.io), [arduinojson.org](https://arduinojson.org) | MIT |

@@ -13,7 +13,8 @@ static std::vector<Spot> s_spots, s_coming;
 static std::string s_herePlace, s_hereWhen, s_typed;
 static lv_obj_t *s_page, *s_hereCard, *s_oneCard, *s_list, *s_long, *s_none, *s_typing;
 static Text s_here, s_hereNote, s_howTo, s_saveAs, s_count, s_oneName, s_onePlace, s_oneWhen, s_oneAway, s_oneAt[3], s_ask, s_field;
-static Button s_save[9], s_rename, s_delete, s_done;
+static Button s_save[9], s_guide, s_rename, s_delete, s_done;
+static int s_target = -1;        // the spot you are guided to
 static int s_open = -1;          // the id of the spot shown on the left; -1: the place you are at
 static bool s_known, s_byItself;  // the bridge has them; the page came up because you typed the command
 
@@ -38,6 +39,7 @@ static void showLeft() {
     s_oneAt[0].set(("X  " + one->x).c_str());
     s_oneAt[1].set(("Y  " + one->y).c_str());
     s_oneAt[2].set(("Z  " + one->z).c_str());
+    s_guide.assign(("@spot>" + std::to_string(one->id)).c_str(), one->id == s_target ? "Stop guiding" : "Guide me back", 0, "");
     s_delete.assign(("@spot-" + std::to_string(one->id)).c_str(), "Delete", FLAG_DANGER, "");
     return;
   }
@@ -162,13 +164,14 @@ void uiSpotsBegin(lv_obj_t *screen) {
   s_oneName.o = label(s_oneCard, 12, 36, 424, &ox30, WHITE);
   s_onePlace.o = label(s_oneCard, 12, 80, 424, &ox20, TEXT);
   s_oneWhen.o = label(s_oneCard, 12, 110, 424, &ox16, MUTED);
-  s_oneAway.o = label(s_oneCard, 12, 146, 424, &ox30, AMBER);
-  label(s_oneCard, 12, 200, 424, &ox14, MUTED, "FROM THE MIDDLE OF THE STAR SYSTEM");
-  for (int i = 0; i < 3; i++) s_oneAt[i].o = label(s_oneCard, 12, 224 + i * 28, 424, &ox20, TEXT);
-  button(s_rename, s_oneCard, 12, 324, 208, 56, "@myrename", "Rename");
-  s_delete.make(s_oneCard, 228, 324, 208, 56, LOOK_TEXT);
+  s_oneAway.o = label(s_oneCard, 12, 142, 424, &ox30, AMBER);
+  label(s_oneCard, 12, 194, 424, &ox14, MUTED, "FROM THE MIDDLE OF THE STAR SYSTEM");
+  for (int i = 0; i < 3; i++) s_oneAt[i].o = label(s_oneCard, 12, 216 + i * 26, 424, &ox20, TEXT);
+  s_guide.make(s_oneCard, 12, 308, 424, 72, LOOK_TEXT);
+  button(s_rename, s_oneCard, 156, 388, 136, 56, "@myrename", "Rename");
+  s_delete.make(s_oneCard, 300, 388, 136, 56, LOOK_TEXT);
   static Button back, close;
-  button(back, s_oneCard, 12, 388, 424, 56, "@myback", "Where you are");
+  button(back, s_oneCard, 12, 388, 136, 56, "@myback", "Back");
   button(close, s_page, 8, 472, 448, 72, "@myclose", "Close");
 
   lv_obj_t *c = card(s_page, 464, 8, 552, 536, "SAVED SPOTS");
@@ -242,6 +245,7 @@ void uiSpots(JsonObjectConst m) {
     s_coming.clear();
     s_herePlace = m["h"][0] | "";
     s_hereWhen = m["h"][1] | "";
+    s_target = m["g"] | -1;
   } else if (!strcmp(t, "sp")) {
     for (JsonArrayConst a : m["l"].as<JsonArrayConst>())
       s_coming.push_back({a[0] | 0, a[1] | "", a[2] | "", a[3] | "", a[4] | "", a[5] | "", a[6] | "", a[7] | ""});
@@ -258,7 +262,7 @@ void uiSpots(JsonObjectConst m) {
       soundPlay("tab");
       return;
     }
-    if (opens == 2 && s_byItself) { uiSpotsOpen(false); return; }  // saved: back to what you were doing
+    if (opens == 3 || (opens == 2 && s_byItself)) { uiSpotsOpen(false); return; }  // saved or guiding: back to what you were doing
     if (opens == 2 || (typing && s_open >= 0)) hide(s_typing, true);
     showLeft();
     showList();

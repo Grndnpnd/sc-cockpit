@@ -23,6 +23,7 @@ import random
 import re
 import secrets
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -39,7 +40,7 @@ except ModuleNotFoundError:
     sys.exit("The game's telemetry schema is missing. Run setup.ps1, or tools\\update_proto.py.")
 import game_files  # noqa: E402
 from earnings import Contracts, Earnings  # noqa: E402
-from spots import FILE as SPOTS_FILE, Clipboard, Spots  # noqa: E402
+from spots import FILE as SPOTS_FILE, Clipboard, Clock, Spots  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
 from memory import FILE as SHIPS_FILE  # noqa: E402
 from memory import Memory  # noqa: E402
@@ -110,6 +111,7 @@ class Hub:
         self.contracts = Contracts()
         self.earnings = Earnings(self.contracts)
         self.spots = Spots()
+        self.clock = Clock()
         self.boom_off = 0.0  # when it was stopped from here
         self.boom: tuple[float, str] | None = None  # (since when, seat) of a self-destruct started from here
         self.keeping: asyncio.Task | None = None
@@ -136,6 +138,7 @@ class Hub:
         self.frames += 1
         if frame.HasField("header"):
             self.header = to_dict(frame.header)
+            self.clock.tick(frame.header.game_time_unix_ms, now)
         # Every frame is a full snapshot (seen live 12-20: vehicle/actor/weapons
         # in 577 of 577 frames from a pilot seat), so a missing section means
         # "does not apply now" (no ship, at the menu) and is cleared.
@@ -431,13 +434,22 @@ async def helmet_loop(hub: Hub) -> None:
 
 async def spots_loop(hub: Hub) -> None:
     """Waits for the place the game copies when you type /showlocation in its chat."""
-    clipboard = Clipboard()
-    while clipboard.on:
-        await asyncio.sleep(0.25)
-        text = await asyncio.to_thread(clipboard.look)
+    clipboard, loop, copied = Clipboard(), asyncio.get_running_loop(), asyncio.Queue()
+
+    def watch() -> None:  # often, and in its own thread: a planet's ground can move 70 m in a tenth of a second
+        while True:
+            time.sleep(0.01)
+            now = time.time()
+            if text := clipboard.look():
+                loop.call_soon_threadsafe(copied.put_nowait, (text, now))
+
+    if clipboard.on:
+        threading.Thread(target=watch, daemon=True).start()
+    while True:
+        text, now = await copied.get()
         actor = (hub.state["actor"] or {}).get("state")
-        if text and actor and hub.link["status"] == "live" and not hub.stalled():
-            if hub.spots.copied(text, actor.get("location"), (hub.header or {}).get("game_time_unix_ms")):
+        if actor and hub.link["status"] == "live" and not hub.stalled():
+            if hub.spots.copied(text, actor.get("location"), hub.clock.at(now)):
                 print("[spots] the game copied where you are", flush=True)
 
 

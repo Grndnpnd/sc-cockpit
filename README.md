@@ -23,7 +23,7 @@ Screens show made-up flight data.
 - **Warnings** for missile locks, missiles, shields, hull and engines, on every page.
 - **Pilot page:** vitals, helmet, contract, events, and aUEC earned per session and per hour.
 - **Saved spots.** Type `/showlocation` in the game's chat, then tap a name such as Cave or Wreck. Tap the place at the top
-  for your list.
+  for your list. **Guide me back** shows the distance and marks the heading on the compass; type the command again for a new distance.
 - **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud. Turn
   it on under the gear, Voice commands; the panel lists every phrase there.
 - **Other screens:** use a tablet, phone or touch monitor instead of the panel, or next to it.
@@ -77,7 +77,9 @@ in `bridge/serial_panel.py`, action names in `bridge/actions_live.json`.
 ## Limits
 
 The game's service has no data on your target, missile count, cargo or scan results, and no actions for firing, missiles,
-decoys or jump points. A self-destruct started with a key can't be seen either. It sends place names only, no coordinates. Planets and moons turn, so saved spots on them show no distance.
+decoys or jump points. A self-destruct started with a key can't be seen either. It sends place names only, no coordinates.
+
+The way back to a saved spot works on planets and moons in Stanton, Pyro and Nyx. In space it shows the distance only.
 
 Not yet tried in the game: tankers, ground vehicles, docking and folding wings. Door lock buttons are accepted, but the game
 never reports the doors as locked.

@@ -159,7 +159,9 @@ struct Dial {  // speed, with a boost ring inside
 struct Tape {  // scrolling compass
   lv_obj_t *o = nullptr;
   float now = 0, target = 0;
+  int mark = -1;  // tenths of a degree: the way to the spot you are guided to
   void make(lv_obj_t *parent, int x, int y, int w, int h);
+  void setMark(float deg);
   void tick();
 };
 

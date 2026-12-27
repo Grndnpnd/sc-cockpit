@@ -758,12 +758,12 @@ def money_message(earnings) -> dict:
 
 
 def spots_messages(spots, opens: int) -> list[dict]:
-    """The page with the places you saved. `opens`: 1 shows it, 2 closes it if it came up by itself, 0 leaves it."""
+    """The page with the places you saved. `opens`: 1 shows it, 2 closes it if it came up by itself, 3 closes it, 0 leaves it."""
     def when(spot):
         return time.strftime("%b %d %H:%M", time.localtime(spot["at"]))
     here = spots.here
     rows = [[s["id"], plain(s["name"]), plain(spots.place(s)), when(s), plain(spots.away(s)), *(f"{n / 1000:,.1f} km" for n in s["xyz"])] for s in spots.list]
-    return ([{"t": "sp0", "h": [plain(spots.place(here)), when(here)] if here else []}]
+    return ([{"t": "sp0", "h": [plain(spots.place(here)), when(here)] if here else [], "g": spots.target}]
             + [{"t": "sp", "l": rows[i:i + 8]} for i in range(0, len(rows), 8)] + [{"t": "sp1", "o": opens}])
 
 
@@ -820,6 +820,7 @@ class SerialPanel:
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
         self.shown_tabs: set[int] = set()
         self.sent_money: tuple | None = None
+        self.led = hub.spots.target
         self.can_mark, self.sent_spots = False, 0  # saved spots came with firmware 0.7
         self.spots_told, self.spots_saved = hub.spots.told, hub.spots.saved
         self.last_ship = self.last_name = ""
@@ -926,17 +927,24 @@ class SerialPanel:
         """The list again, and whether its page comes up: when you typed the command, not when the panel was just plugged in."""
         spots = self.hub.spots
         told, saved = spots.told != self.spots_told and time.time() - spots.here["at"] < 10, spots.saved != self.spots_saved
+        led, self.led = spots.target != self.led and spots.target >= 0, spots.target
         self.sent_spots, self.spots_told, self.spots_saved = spots.version, spots.told, spots.saved
-        return spots_messages(spots, 1 if told else 2 if saved else 0)
+        if told and (guide := spots.guide()):  # on the way somewhere: the new distance, not the page
+            return spots_messages(spots, 0) + [{"t": "r", "ok": True, "m": plain(f"{guide['name']}: {guide['way']}")}]
+        return spots_messages(spots, 1 if told else 3 if led else 2 if saved else 0)
 
     def spot(self, what: str) -> tuple[bool, str]:
-        """"+Cave" saves the place you are at, "=3:Cave" renames spot 3, "-3" deletes it."""
+        """"+Cave" saves the place you are at, "=3:Cave" renames spot 3, "-3" deletes it, ">3" leads you back to it or stops."""
         spots, number = self.hub.spots, int(match[0]) if (match := re.match(r"\d{1,6}", what[1:])) else -1
         if what[:1] == "+":
             spot = spots.save(what[1:])
-            return bool(spot), f"Saved: {spot['name']}" if spot else "The list is full. Delete a spot first." if len(spots.list) >= MOST_SPOTS else "Type /showlocation in chat first"
+            return bool(spot), (f"Saved: {spot['name']}" if spot else "The list is full. Delete a spot first." if len(spots.list) >= MOST_SPOTS
+                                else "Type /showlocation again first" if spots.here else "Type /showlocation in chat first")
         if what[:1] == "=":
             return (True, "Renamed") if spots.rename(number, what.partition(":")[2]) else (False, "That name does not work")
+        if what[:1] == ">" and spots.find(number):
+            spot = spots.lead(number)
+            return True, f"Guiding you to {spot['name']}" if spot else "Guiding stopped"
         return (True, "Deleted") if what[:1] == "-" and spots.remove(number) else (False, "That spot is gone")
 
     def spindles(self, name: str) -> str:
@@ -1089,6 +1097,8 @@ class SerialPanel:
                 await asyncio.to_thread(self.write, money_message(self.hub.earnings))
             if self.can_mark and self.sent_spots != self.hub.spots.version:
                 await asyncio.to_thread(self.write, *self.spots())
+            if self.can_mark and (guide := self.hub.spots.guide()):  # at the top, in place of where you are, and on the compass
+                values["lo"], values["lp"], values["gd"] = plain(guide["name"]), plain(guide["way"]), -1 if guide["heading"] is None else round(guide["heading"], 1)
             if self.memory.changed:
                 await asyncio.to_thread(self.memory.save)
             self.shown_tabs = {t[0] for t in values.get("tb", ())}

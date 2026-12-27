@@ -530,6 +530,17 @@ static void onTape(lv_event_t *e) {
       text(l, x, a.y1 + 16, &ox14, d % 90 ? MUTED : TEXT, name);
     }
   }
+  if (t->mark >= 0) {  // where the spot is. Out of sight, an arrow at the edge points the short way round.
+    float off = fmodf(t->mark / 10.0f - t->now + 540, 360) - 180;
+    int x = cx + lroundf(off * ppd), y = a.y2 - 12;
+    if (x < a.x1 + 10 || x > a.x2 - 10) {
+      int d = off < 0 ? -1 : 1, tip = d < 0 ? a.x1 + 2 : a.x2 - 2;
+      for (int i = 0; i < 10; i++) line(l, tip - d * i, y - i, tip - d * i, y + i, AMBER, 1);
+    } else {
+      for (int i = 0; i < 9; i++) line(l, x - i, a.y2 - 10 + i, x + i, a.y2 - 10 + i, AMBER, 1);
+      if (abs(x - cx) > 34) line(l, x, a.y1 + 4, x, a.y2 - 10, AMBER, 2);
+    }
+  }
   fill(l, cx - 33, a.y1 + 1, cx + 33, a.y1 + 29, 0x12313A, LV_OPA_COVER, 4);
   char s[8];
   snprintf(s, sizeof s, "%03d°", (((int)lroundf(t->now)) % 360 + 360) % 360);
@@ -538,6 +549,11 @@ static void onTape(lv_event_t *e) {
 }
 
 void Tape::make(lv_obj_t *parent, int x, int y, int w, int h) { o = canvasBox(parent, x, y, w, h, onTape, this); }
+
+void Tape::setMark(float deg) {
+  int m = deg < 0 ? -1 : (int)lroundf(deg * 10) % 3600;
+  if (m != mark) { mark = m; lv_obj_invalidate(o); }
+}
 
 void Tape::tick() {
   float gap = fmodf(target - now + 540, 360) - 180;  // the short way round

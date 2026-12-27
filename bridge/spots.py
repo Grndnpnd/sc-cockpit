@@ -1,5 +1,9 @@
 """Places you saved, in bridge/spots.json on this PC. The telemetry only sends place names. The game's own chat command
 /showlocation copies the exact place, in metres from the middle of the star system, and that is read from the clipboard.
+
+Planets and moons turn, so a place on one of them moves: up to 700 m every second. bodies.json has the middle of each (km)
+and the hours one turn takes. With the game's clock that gives the place's longitude, which stays the same. The way back is
+the great circle, as a heading from north; the axis of every one of them points north.
 """
 
 from __future__ import annotations
@@ -8,13 +12,18 @@ import ctypes
 import json
 import math
 import re
+import statistics
 import sys
 import time
+from collections import deque
 from ctypes import wintypes
 from pathlib import Path
 
 FILE = Path(__file__).resolve().parent / "spots.json"
+BODIES = {key: (name, (x * 1e3, y * 1e3, z * 1e3), hours) for key, (name, x, y, z, hours) in
+          json.loads((FILE.parent / "bodies.json").read_text(encoding="utf-8")).items()}
 MOST = 50  # spots kept
+CLOSE = 50  # metres
 NAME = 24  # letters in a name
 NUMBER = r"\s*(-?\d{1,15}(?:\.\d{1,9})?(?:e[+-]?\d{1,2})?)"
 COPIED = re.compile(rf"\s*Coordinates:\s*x:{NUMBER}\s+y:{NUMBER}\s+z:{NUMBER}\s*", re.I)
@@ -25,6 +34,24 @@ def parse(text: str) -> list[float] | None:
     """x, y and z in metres, or None if it is anything else."""
     match = COPIED.fullmatch(text)
     return [float(n) for n in match.groups()] if match else None
+
+
+class Clock:
+    """The game's clock at any moment. It comes with every frame, a little early or late, so the middle of the last few seconds counts."""
+
+    def __init__(self):
+        self.ahead: deque = deque(maxlen=60)
+
+    def tick(self, game_ms: int, now: float) -> None:
+        if game_ms:
+            ahead = game_ms - now * 1000
+            if self.ahead and abs(ahead - statistics.median(self.ahead)) > 60_000:  # this PC's clock was set, or it is another game
+                self.ahead.clear()
+            self.ahead.append(ahead)
+
+    def at(self, now: float) -> int:
+        """In milliseconds, 0 if not known."""
+        return round(now * 1000 + statistics.median(self.ahead)) if self.ahead else 0
 
 
 class Clipboard:
@@ -48,6 +75,7 @@ class Clipboard:
         self.kernel.GlobalLock.argtypes, self.kernel.GlobalLock.restype = [wintypes.HGLOBAL], ctypes.c_void_p
         self.kernel.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
         self.kernel.GlobalSize.argtypes, self.kernel.GlobalSize.restype = [wintypes.HGLOBAL], ctypes.c_size_t
+        self.waited = 0
         self.count = self.user.GetClipboardSequenceNumber()  # what was there before does not count
 
     def in_front(self) -> bool:
@@ -82,6 +110,10 @@ class Clipboard:
         try:
             self.count = count
             data = self.user.GetClipboardData(13)  # Unicode text
+            if not data and self.waited < 50:  # emptied, and the text may still be on its way
+                self.waited, self.count = self.waited + 1, -1
+                return ""
+            self.waited = 0
             size = self.kernel.GlobalSize(data) if data else 0
             if not 0 < size <= 1024 or not (at := self.kernel.GlobalLock(data)):
                 return ""
@@ -108,6 +140,7 @@ class Spots:
         self.file, self.version, self.list = file, 1, []
         self.here: dict | None = None  # where you were when you last typed the command
         self.told = self.saved = 0  # count the times you typed it, and the spots you saved
+        self.target = -1  # the spot you are being led back to
         self.damaged = False
         try:
             read = json.loads(file.read_text(encoding="utf-8")) if file and file.exists() else []
@@ -138,6 +171,8 @@ class Spots:
         name = self.tidy(name)
         if not self.here or not name or len(self.list) >= MOST:
             return None
+        if any(s["xyz"] == self.here["xyz"] and s["clock"] == self.here["clock"] for s in self.list if self.here["clock"] and s.get("clock")):
+            return None  # you have not typed the command since
         taken, base, n = {s["name"].lower() for s in self.list}, name, 1
         while name.lower() in taken:
             n += 1
@@ -160,6 +195,7 @@ class Spots:
         spot = self.find(number)
         if spot:
             self.list.remove(spot)
+            self.target = -1 if number == self.target else self.target
             self.keep()
         return bool(spot)
 
@@ -193,21 +229,78 @@ class Spots:
         return ", ".join(names[:-3:-1]) or "Place unknown"
 
     @staticmethod
-    def body(spot: dict) -> str:
-        """The planet or moon it turns with, if it does. Stations (RR_...) stay where they are."""
+    def body(spot: dict) -> tuple[str, str]:
+        """The planet or moon it turns with, if it does: (key, name). Stations (RR_...) stay where they are."""
         places = spot["places"]
         if places and places[-1][0].startswith("RR_"):
-            return ""
-        return next((name for key, name in reversed(places) if BODY.fullmatch(key)), "")
+            return "", ""
+        return next(((key, name) for key, name in reversed(places) if BODY.fullmatch(key)), ("", ""))
+
+    @classmethod
+    def ground(cls, spot: dict) -> tuple[float, float, float] | None:
+        """Longitude, latitude (radians) and metres from the middle of its planet or moon. These stay the same while it turns."""
+        _, middle, hours = BODIES.get(cls.body(spot)[0], ("", None, 0))
+        if not hours or not spot.get("clock"):
+            return None
+        x, y, z = (a - b for a, b in zip(spot["xyz"], middle))
+        turned = math.tau * (spot["clock"] / 1000 / (hours * 3600) % 1)
+        return math.atan2(y, x) - turned, math.atan2(z, math.hypot(x, y)), math.hypot(x, y, z)
+
+    @classmethod
+    def now_at(cls, spot: dict, clock: int) -> list[float]:
+        """Where in the star system it is at that time."""
+        if not (ground := cls.ground(spot)):
+            return spot["xyz"]
+        _, middle, hours = BODIES[cls.body(spot)[0]]
+        lon, lat, r = ground
+        lon += math.tau * (clock / 1000 / (hours * 3600) % 1)
+        return [middle[0] + r * math.cos(lat) * math.cos(lon), middle[1] + r * math.cos(lat) * math.sin(lon), middle[2] + r * math.sin(lat)]
+
+    def way(self, spot: dict) -> tuple[float | None, float | None, str]:
+        """From where you last typed the command: metres, heading in degrees, and what is in the way of saying so."""
+        here = self.here
+        if not here or not here["places"] or not spot["places"]:
+            return None, None, "Type /showlocation in chat"
+        if here["places"][0][0] != spot["places"][0][0]:
+            return None, None, f"Go to the {spot['places'][0][1]} first"
+        (theirs, name), (ours, _) = self.body(spot), self.body(here)
+        a, b = self.ground(here), self.ground(spot)
+        if theirs and not b:
+            return None, None, f"No distances at {name} yet"
+        if theirs and theirs == ours and a:
+            east, (up, to) = b[0] - a[0], (a[1], b[1])
+            side = math.cos(to) * math.sin(east)
+            ahead = math.cos(up) * math.sin(to) - math.sin(up) * math.cos(to) * math.cos(east)
+            angle = math.atan2(math.hypot(side, ahead), math.sin(up) * math.sin(to) + math.cos(up) * math.cos(to) * math.cos(east))
+            return math.hypot(angle * (a[2] + b[2]) / 2, a[2] - b[2]), math.degrees(math.atan2(side, ahead)) % 360, ""
+        return math.dist(here["xyz"], self.now_at(spot, here["clock"])), None, f"Fly to {name} first" if theirs else ""
+
+    def lead(self, number: int) -> dict | None:
+        """Start leading back to this spot. The same one again stops it."""
+        self.target = -1 if number == self.target or not self.find(number) else number
+        self.version += 1
+        return self.find(self.target)
+
+    def guide(self) -> dict | None:
+        """The way back to the spot you picked, from where you last typed the command."""
+        if not (spot := self.find(self.target)):
+            return None
+        far, heading, note = self.way(spot)
+        if heading is not None and far < CLOSE:
+            heading = None  # so near that a heading says nothing
+        way = note or metres(far) + (f", heading {round(heading) % 360:03d}" if heading is not None else "")
+        return {"id": spot["id"], "name": spot["name"], "way": way, "heading": heading}
 
     def away(self, spot: dict) -> str:
         """How far from where you last typed the command, or what stands in the way of saying so."""
         if not spot["places"]:
             return ""
-        if body := self.body(spot):  # it has turned since, so a distance would be wrong
-            return f"At {body}"
-        if not self.here or not self.here["places"]:
+        (key, name), known = self.body(spot), self.here and self.here["places"]
+        if key and (not known or self.body(self.here)[0] != key):
+            return f"At {name}"
+        if not known:
             return ""
         if self.here["places"][0][0] != spot["places"][0][0]:
             return spot["places"][0][1]
-        return metres(math.dist(self.here["xyz"], spot["xyz"]))
+        far = self.way(spot)[0]
+        return f"At {name}" if far is None else metres(far)
