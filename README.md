@@ -60,7 +60,12 @@ it is plugged in.
 - Needs iPadOS or iOS 16.4, or a current Chrome or Edge.
 - Several screens can run at once, each on its own page.
 - A touch monitor on the gaming PC does not take the keyboard or stick away from the game. Run the game in Borderless.
-- Voice commands and battery level are only on the panel.
+- Voice commands need the panel or the iPad and iPhone app. Battery level is only on the panel.
+
+### iPad and iPhone app (beta)
+
+**[Join on TestFlight](https://testflight.apple.com/join/c3C3X1Hj)**. The same pages as an app, with voice commands. Needs iOS or
+iPadOS 17 and SC Cockpit running on your PC. Add the device at http://127.0.0.1:8765/screens, then scan the code in the app.
 
 ## Configure
 
