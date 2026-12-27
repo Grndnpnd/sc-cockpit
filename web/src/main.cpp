@@ -13,6 +13,9 @@
 
 #define EXPORT(name) __attribute__((export_name(#name))) extern "C"
 static const char *VERSION = "0.6.2";
+bool g_app;
+int g_voice;
+float g_loud;
 static const int W = 1024, H = 600;
 static const uint32_t OFFLINE_MS = 3000, DIM_MS = 120000;
 
@@ -37,8 +40,8 @@ bool batteryTick() { return false; }
 bool linkOnWifi() { return false; }
 void settingsSave() {
   char t[128];
-  js_save(t, snprintf(t, sizeof t, "{\"effects\":%d,\"callouts\":%d,\"server\":%d,\"volume\":%d,\"bright\":%d}", g_set.effects, g_set.callouts,
-                      g_set.server, g_set.volume, g_set.bright));
+  js_save(t, snprintf(t, sizeof t, "{\"effects\":%d,\"callouts\":%d,\"server\":%d,\"volume\":%d,\"bright\":%d,\"voice\":%d}", g_set.effects,
+                      g_set.callouts, g_set.server, g_set.volume, g_set.bright, g_set.voice));
 }
 
 static void onPress(const char *action, uint32_t holdMs) {
@@ -92,13 +95,17 @@ EXPORT(settings) void settings(int effects, int callouts, int server, int volume
   g_set.volume = constrain(volume, 0, 100);
   g_set.bright = constrain(bright, 5, 100);
 }
+EXPORT(app) void app(int voice) { g_app = true; g_set.voice = voice; }  // before start()
+EXPORT(hears) void hears(int state, float loud) { g_voice = state; g_loud = loud; }
+EXPORT(woke) void woke(int on) { uiListening(on); }
+EXPORT(missed) void missed() { uiResult(false, "Did not catch that"); }
 bool g_canFill = true;
 EXPORT(canFill) void canFill(int can) { g_canFill = can; }  // an iPhone has no full screen, and a home screen app already is
 EXPORT(volume) int volume() { return g_set.volume; }
 EXPORT(allowed) int allowed(int spoken) { return spoken ? g_set.callouts : g_set.effects; }
 
 EXPORT(hello) void hello() {
-  tell("{\"t\":\"hello\",\"dev\":\"sc-panel\",\"fw\":\"%s\",\"web\":1,\"touch\":1,\"err\":\"\",\"kid\":\"\",\"ip\":\"\"}", VERSION);
+  tell("{\"t\":\"hello\",\"dev\":\"sc-panel\",\"fw\":\"%s\",\"web\":1,\"say\":%d,\"touch\":1,\"err\":\"\",\"kid\":\"\",\"ip\":\"\"}", VERSION, g_app);
 }
 
 EXPORT(line) void line(const char *json, uint32_t ms) {
@@ -122,6 +129,7 @@ EXPORT(line) void line(const char *json, uint32_t ms) {
   else if (is("hi")) hello();
   else if (is("snd")) soundPlay(m["n"] | "");
   else if (is("page")) uiPick(m["n"] | 0);
+  else if (is("v1")) uiPhrases(m["l"] | "");
 }
 
 // A ship picture: panel.js puts the unpacked layers in shipRoom(), then calls ship().

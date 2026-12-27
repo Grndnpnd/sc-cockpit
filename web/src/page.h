@@ -19,6 +19,11 @@ JS(letter) void js_letter(int font, uint32_t code, float x, float y, uint32_t co
 JS(triangle) void js_triangle(float x1, float y1, float x2, float y2, float x3, float y3, uint32_t color);
 JS(image) void js_image(const void *alpha, int w, int h, int version, float x, float y, uint32_t color);
 
+JS(app) void js_app(const char *what, int n);             // a button only the iPad app has
+
 extern bool g_canFill;
+extern bool g_app;     // in the iPad app: it can hear, and it knows which PC it is on
+extern int g_voice;    // VoiceState
+extern float g_loud;   // the microphone, 0..1
 extern int g_pictures;  // counts up when a ship picture changes: the same memory holds another one
 void drawBegin();

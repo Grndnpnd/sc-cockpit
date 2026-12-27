@@ -768,9 +768,9 @@ def as_heard(say: str) -> str:
     return say
 
 
-def voice_messages(commands: list[dict]) -> list[dict]:
-    """Every phrase with its command's number; the panel answers with the number it heard."""
-    rows = [[i, as_heard(say)] for i, c in enumerate(commands) for say in c["say"]]
+def voice_messages(commands: list[dict], words: bool = False) -> list[dict]:
+    """Every phrase with its command's number; the panel answers with the number it heard. The iPad app gets them as normal `words`."""
+    rows = [[i, plain(say) if words else as_heard(say)] for i, c in enumerate(commands) for say in c["say"]]
     listed = "\n".join(plain(" / ".join(c["say"])) for c in commands)
     return ([{"t": "v0"}] + [{"t": "v", "l": rows[i:i + 40]} for i in range(0, len(rows), 40)] + [{"t": "v1", "l": listed}])
 
@@ -796,6 +796,7 @@ class SerialPanel:
         self.key = panel_link.shared_key()
         self.deaf: dict[str, float] = {}  # ports where nothing answered, and until when to leave them alone
         self.callouts, self.can_talk = Callouts(), False  # sounds and voice commands came with firmware 0.5
+        self.words = False  # the iPad app: it has its own speech recognition
         self.voice: list[dict] = []
         self.sent_actions: list | None = None
         self.sent_tools: list | None = None
@@ -846,6 +847,7 @@ class SerialPanel:
             version = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:3])
             self.has_tabs, self.can_talk = version >= (0, 4), version >= (0, 5)
             self.session["units"] = version >= (0, 5, 3)
+            self.words = bool(msg.get("say"))
             if msg.get("ip"):
                 panel_link.remember_address(str(msg["ip"]))
             if self.can_talk and self.link.kind == "USB" and msg.get("kid") != panel_link.key_id(self.key):
@@ -1026,9 +1028,9 @@ class SerialPanel:
             if self.sent_actions is not self.hub.actions:
                 self.sent_actions = self.hub.actions
                 self.sent_tools, self.sent_extra, self.sent_groups = None, {}, None  # they carry each action's flags too
-                if self.can_talk and self.link.kind != "Screen":
+                if self.can_talk and (self.link.kind != "Screen" or self.words):  # a browser has no voice commands
                     self.voice = voice_commands(self.buttons, self.sent_actions)
-                    await asyncio.to_thread(self.write, *voice_messages(self.voice))
+                    await asyncio.to_thread(self.write, *voice_messages(self.voice, self.words))
             every = {group_of(a) for a in self.sent_actions or ()}
             groups = {c for c in every if not view or self.tabs.allowed(view, c, jobs)}
             if groups != self.sent_groups:

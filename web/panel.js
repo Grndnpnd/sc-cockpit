@@ -4,12 +4,13 @@ import { hmac } from "./hmac.js";
 const W = 1024, H = 600, FONTS = ["500 14px ox", "500 16px ox", "500 20px ox", "600 30px ox", "600 84px ox", "20px icons", "34px icons"];
 const canvas = document.getElementById("screen"), shade = document.getElementById("shade"), note = document.getElementById("note");
 const ctx = canvas.getContext("2d", { alpha: false });
-const [id, key] = location.hash.slice(1).split(".");  // from the QR code. What follows # is never sent to a server
+const host = globalThis.cockpitApp;  // the iPad app around this page: it has its own connection, sound and voice commands
+const [id, key] = host ? host.screen : location.hash.slice(1).split(".");  // from the QR code. What follows # is never sent to a server
 const store = "sc-cockpit" + (id || "");
 const tablet = /Mobi|Android|iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);  // an iPad says it is a Mac
-const alone = !window.toolbar.visible || matchMedia("(display-mode: standalone)").matches || !!navigator.standalone;
+const alone = !!host || !window.toolbar.visible || matchMedia("(display-mode: standalone)").matches || !!navigator.standalone;
 // A window of its own on the gaming PC. The bridge finds it by this name and takes the touches for it: see bridge/focus.py.
-const own = alone && !tablet ? "SC Cockpit panel " + hex(crypto.getRandomValues(new Uint8Array(3))) : "";
+const own = alone && !tablet && !host ? "SC Cockpit panel " + hex(crypto.getRandomValues(new Uint8Array(3))) : "";
 if (own) document.title = own;
 let wasm, socket, away = 2, awaySince = performance.now();
 
@@ -143,6 +144,7 @@ const page = {
     ctx.globalAlpha = 1;
   },
   sound(at, n) { play(read(at, n)); },
+  app(at, n) { host?.pressed(read(at, n)); },
   save(at, n) { try { localStorage.setItem(store, read(at, n)); } catch {} },
   send(at, n) { if (socket?.readyState === 1 && socket.ready) socket.send(read(at, n)); },
   look(bright) { shade.style.opacity = (1 - Math.pow(bright / 100, .6)).toFixed(3); },
@@ -168,7 +170,7 @@ function unpack(name) {
   for (let k = 0; k < count; k++) {
     const e = 4 + 28 * k, label = String.fromCharCode(...new Uint8Array(pack, e, 16)).split("\0")[0];
     if (label !== name) continue;
-    const from = new Uint8Array(pack, v.getUint32(e + 20, true)), n = v.getUint32(e + 24, true), b = audio.createBuffer(1, n, 24000), out = b.getChannelData(0);
+    const from = new Uint8Array(pack, v.getUint32(e + 20, true)), n = v.getUint32(e + 24, true), out = new Float32Array(n);
     for (let i = 0, guess = 0, step = 0; i < n; i++) {
       const code = i & 1 ? from[i >> 1] >> 4 : from[i >> 1] & 15, size = STEPS[step];
       const diff = (size >> 3) + (code & 4 ? size : 0) + (code & 2 ? size >> 1 : 0) + (code & 1 ? size >> 2 : 0);
@@ -176,7 +178,8 @@ function unpack(name) {
       step = Math.max(0, Math.min(88, step + MOVES[code & 7]));
       out[i] = guess / 32768;
     }
-    const s = { buffer: b, spoken: v.getUint32(e + 16, true) };
+    const s = { out, spoken: v.getUint32(e + 16, true) };
+    if (!host) (s.buffer = audio.createBuffer(1, n, 24000)).copyToChannel(out, 0);
     sounds.set(name, s);
     return s;
   }
@@ -195,9 +198,10 @@ function speak() {  // one line after another
   speaking.onended = () => { speaking = null; speak(); };
 }
 function play(name) {
-  if (!audio || audio.state !== "running" || !pack || document.hidden) return;
+  if (!pack || document.hidden || (!host && audio?.state !== "running")) return;
   const s = unpack(name);
   if (!s || !wasm.volume() || !wasm.allowed(s.spoken)) return;
+  if (host) { host.play(name, s); return; }
   if (s.spoken) { if (queue.length < 4) queue.push(s); speak(); return; }
   effect?.stop();
   effect = start(s);
@@ -223,6 +227,7 @@ async function awake(on) {
   if (film) on ? film.play().catch(() => {}) : film.pause();
 }
 function firstTouch() {  // browsers only allow sound after a touch
+  if (host) return;
   if (!audio) {
     if (navigator.audioSession) navigator.audioSession.type = "playback";  // anything else is mute while an iPad or iPhone is in silent mode
     audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -278,7 +283,7 @@ async function ship(m) {
 
 // ---------- the bridge ----------
 function connect() {
-  const s = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/screen/ws`);
+  const s = socket = host ? host.open() : new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/screen/ws`);
   const mine = hex(crypto.getRandomValues(new Uint8Array(16)));
   let heard = Date.now(), theirs = "";
   const watch = setInterval(() => { if (Date.now() - heard > 8000) s.close(); }, 2000);
@@ -296,6 +301,7 @@ function connect() {
       if (text.startsWith('{"t": "no"')) { s.refused = true; s.ready = false; say(JSON.parse(text).m); continue; }
       if (text.startsWith('{"t": "touch"')) { const m = JSON.parse(text); touch(m.x, m.y, m.d); continue; }
       if (/^\{"t":"i[01]?"/.test(text)) { ship(JSON.parse(text)); continue; }
+      if (host && text.startsWith('{"t":"v')) host.phrases(JSON.parse(text));
       give(text, at => wasm.line(at, now()));
     }
   };
@@ -309,7 +315,9 @@ function frame() {
   requestAnimationFrame(frame);
 }
 setInterval(() => {  // let the tablet sleep when there has been nothing to show for a while
-  if (audio) awake(!document.hidden && (away === 0 || performance.now() - awaySince < 600000));
+  const on = !document.hidden && (away === 0 || performance.now() - awaySince < 600000);
+  if (host) host.awake(on, away);
+  else if (audio) awake(on);
 }, 5000);
 addEventListener("resize", measure);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && audio) { audio.resume(); measure(); } });
@@ -334,9 +342,11 @@ try {
   try { kept = JSON.parse(localStorage.getItem(store)) || {}; } catch {}
   wasm.settings(kept.effects ?? 1, kept.callouts ?? 1, kept.server ?? 0, kept.volume ?? 60, kept.bright ?? 100);
   const root = document.documentElement;
-  wasm.canFill((tablet && alone) || !(root.requestFullscreen || root.webkitRequestFullscreen) ? 0 : 1);
+  wasm.canFill(host || (tablet && alone) || !(root.requestFullscreen || root.webkitRequestFullscreen) ? 0 : 1);
+  if (host) wasm.app(kept.voice ?? 0);
   wasm.start(crypto.getRandomValues(new Uint32Array(1))[0]);
   fetch("sounds.bin").then(r => r.arrayBuffer()).then(b => { pack = b; });
+  host?.started({ wasm, play, voice: kept.voice ?? 0, send: m => { if (socket?.ready && socket.readyState === 1) socket.send(JSON.stringify(m)); } });
   requestAnimationFrame(frame);
   connect();
 } catch (e) {
