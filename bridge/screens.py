@@ -163,7 +163,7 @@ class Screens:
             path, kind = FILES.get(request.match_info.get("name") or "index.html", (None, ""))
             if not path:
                 raise web.HTTPNotFound()
-            return web.FileResponse(path, headers={"Content-Type": kind + ("; charset=utf-8" if kind.startswith("text") else "")})
+            return web.FileResponse(path, headers={"Cache-Control": "no-cache", "Content-Type": kind + ("; charset=utf-8" if kind.startswith("text") else "")})  # after an update no screen keeps the old one
         app.router.add_get("/screen/ws", self.connect)
         app.router.add_get(at, file)
         app.router.add_get(at + "{name:.+}", file)

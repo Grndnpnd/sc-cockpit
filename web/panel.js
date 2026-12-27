@@ -220,12 +220,12 @@ async function awake(on) {
     film.ontimeupdate = () => { if (film.currentTime > 2) film.currentTime = Math.random(); };  // iPads let a looping video sleep
     document.body.append(film);
   }
-  if (film && on === film.paused) on ? film.play().catch(() => {}) : film.pause();
+  if (film) on ? film.play().catch(() => {}) : film.pause();
 }
 function firstTouch() {  // browsers only allow sound after a touch
   if (!audio) {
-    if (navigator.audioSession) navigator.audioSession.type = "ambient";  // do not stop other music
-    audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    if (navigator.audioSession) navigator.audioSession.type = "playback";  // anything else is mute while an iPad or iPhone is in silent mode
+    audio = new (window.AudioContext || window.webkitAudioContext)();
   }
   if (audio.state !== "running") audio.resume();
   awake(true);
@@ -256,6 +256,7 @@ for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name,
   firstTouch();
   if (!touches++) sheet();
 });
+document.addEventListener("touchend", firstTouch);  // on some iPads only this one counts as a touch for sound
 for (const name of ["contextmenu", "touchstart", "gesturestart", "dblclick"]) document.addEventListener(name, e => e.preventDefault(), { passive: false });
 
 // ---------- ship pictures ----------
