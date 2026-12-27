@@ -184,6 +184,7 @@ void uiSetting(const char *action) {
   if (is("test") || (is("callouts") && g_set.callouts)) soundPlay("welcome");
   if (is("close")) uiSettings(false);
   if (is("moneyclose")) uiMoneyOpen(false);
+  if (!strncmp(action, "@my", 3)) uiSpotsAction(action + 3);
   if (is("boomhide")) uiBoomHide();
   if (is("choose") || is("scan")) {
     s_nets.clear();

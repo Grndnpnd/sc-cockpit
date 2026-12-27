@@ -39,6 +39,7 @@ except ModuleNotFoundError:
     sys.exit("The game's telemetry schema is missing. Run setup.ps1, or tools\\update_proto.py.")
 import game_files  # noqa: E402
 from earnings import Contracts, Earnings  # noqa: E402
+from spots import FILE as SPOTS_FILE, Clipboard, Spots  # noqa: E402
 from helmet import HelmetLog  # noqa: E402
 from memory import FILE as SHIPS_FILE  # noqa: E402
 from memory import Memory  # noqa: E402
@@ -108,6 +109,7 @@ class Hub:
         self.helmet = HelmetLog(None)
         self.contracts = Contracts()
         self.earnings = Earnings(self.contracts)
+        self.spots = Spots()
         self.boom_off = 0.0  # when it was stopped from here
         self.boom: tuple[float, str] | None = None  # (since when, seat) of a self-destruct started from here
         self.keeping: asyncio.Task | None = None
@@ -425,6 +427,18 @@ async def helmet_loop(hub: Hub) -> None:
         if await asyncio.to_thread(hub.helmet.poll):
             hub.dirty = True
         await asyncio.sleep(0.4)
+
+
+async def spots_loop(hub: Hub) -> None:
+    """Waits for the place the game copies when you type /showlocation in its chat."""
+    clipboard = Clipboard()
+    while clipboard.on:
+        await asyncio.sleep(0.25)
+        text = await asyncio.to_thread(clipboard.look)
+        actor = (hub.state["actor"] or {}).get("state")
+        if text and actor and hub.link["status"] == "live" and not hub.stalled():
+            if hub.spots.copied(text, actor.get("location"), (hub.header or {}).get("game_time_unix_ms")):
+                print("[spots] the game copied where you are", flush=True)
 
 
 async def broadcast_loop(hub: Hub, rate: float) -> None:
@@ -780,7 +794,9 @@ async def main() -> None:
         hub.helmet = HelmetLog(game_files.live_folder() / "Game.log")
         hub.helmet.readers.append(hub.contracts.line)
         hub.earnings = Earnings(hub.contracts, ROOT / "bridge" / "session.json")
-    jobs = [source, broadcast_loop(hub, args.rate), helmet_loop(hub)]
+    if not args.mock:
+        hub.spots = Spots(SPOTS_FILE)
+    jobs = [source, broadcast_loop(hub, args.rate), helmet_loop(hub)] + ([] if args.mock else [spots_loop(hub)])
     if args.panel != "off":
         jobs.append(SerialPanel(hub, args.panel, args.rate, memory).run())
     await asyncio.gather(*jobs)

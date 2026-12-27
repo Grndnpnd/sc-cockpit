@@ -13,6 +13,9 @@ bridge/ships.json
 bridge/ships.new
 bridge/session.json
 bridge/session.new
+bridge/spots.json
+bridge/spots.new
+bridge/spots.bad
 bridge/screens.json
 bridge/screens.new
 web/obj/

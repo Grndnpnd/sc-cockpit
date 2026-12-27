@@ -27,6 +27,7 @@ static lv_obj_t *s_alert;  // a warning over the ship's name and place, or a lin
 static Text s_alertTop, s_alertSub;
 static int s_alertLevel = -1, s_tabsX = 668;
 static uint32_t s_movedAt;  // when the page last changed by itself
+static lv_obj_t *s_pin;  // behind the place, with a marker: opens your saved spots
 static Text s_link, s_ship, s_maker, s_place, s_path, s_server, s_serverSub, s_toastText, s_offlineText;
 static Button s_flightBtn[FLIGHT_N], s_shipBtn[SHIP_N], s_toolBtn[TOOL_N], s_pilotBtn[PILOT_N], s_combatBtn[COMBAT_N], s_jobBtn[JOB_N],
     s_limitDown[3], s_limitUp[3], s_mode[3], s_job[3], s_salvage[2], s_resetG;
@@ -100,12 +101,14 @@ void uiPage(int page) {
 
 static void autoPage(int page) {
   if (page == s_current) return;
+  uiSpotsLeave();
   uiPage(page);
   s_movedAt = millis();
 }
 
 void uiPick(int page) {
   s_picked = true;
+  uiSpotsOpen(false);
   uiPage(page);
   char t[8];
   snprintf(t, sizeof t, "@tab%d", s_current);  // the PC remembers which page you like in this ship
@@ -120,17 +123,24 @@ static bool hasTab(int page) {
 // The place, and the server's speed if you switched that on, share what the tabs leave.
 static void layTop() {
   static int was = -1;
-  int now = s_tabsX * 2 + g_set.server;
+  int now = s_tabsX * 4 + g_set.server * 2 + uiSpotsKnown(), pin = uiSpotsKnown() ? 26 : 0;  // tap the place for your saved spots
   if (now == was) return;
   was = now;
   int w = s_tabsX - 8 - 306 - (g_set.server ? 132 : 0);
-  for (Text *t : {&s_place, &s_path}) lv_obj_set_width(t->o, w);
+  for (Text *t : {&s_place, &s_path}) {
+    lv_obj_set_x(t->o, 306 + pin);
+    lv_obj_set_width(t->o, w - pin);
+  }
+  hide(s_pin, !pin);
+  lv_obj_set_width(s_pin, w);
   for (Text *t : {&s_server, &s_serverSub}) {
     lv_obj_set_x(t->o, s_tabsX - 8 - 126);
     hide(t->o, !g_set.server);
   }
   s_alertLevel = -1;  // its width follows too
 }
+
+void uiSpotsShown() { layTop(); }
 
 // [[page, name, icon], ...]: four or five tabs, against the right edge. The place makes room for the fifth.
 static bool setTabs(JsonArrayConst list) {
@@ -203,6 +213,11 @@ static void buildTop(lv_obj_t *scr) {
   gear(t, 100, 4, s_pill[0]);
   s_ship.o = label(t, 156, 5, 146, &ox20, 0, "No ship");
   s_maker.o = label(t, 156, 28, 146, &ox14, MUTED);
+  s_pin = box(t, 304, 4, 232, 40, PANEL, 4);
+  lv_obj_set_style_bg_color(s_pin, C(0x1F4C5A), LV_STATE_PRESSED);
+  label(s_pin, 1, 9, 22, &ic20, MUTED, IC_PIN);
+  lv_obj_add_event_cb(s_pin, [](lv_event_t *) { soundPlay("tap"); uiSpotsOpen(true); }, LV_EVENT_CLICKED, nullptr);
+  hide(s_pin, true);
   s_place.o = label(t, 306, 5, 232, &ox20, TEXT);
   s_path.o = label(t, 306, 28, 232, &ox14, MUTED);
   s_server.o = label(t, 534, 7, 126, &ox14, MUTED, "", LV_TEXT_ALIGN_RIGHT);
@@ -1404,6 +1419,7 @@ void uiBegin(PressHandler onPress, const char *version) {
 
   s_toast = box(lv_layer_top(), 104, 4, 460, 40, 0x0B1115, 4);  // over the ship and place, never over the tabs or flight data
   border(s_toast, LINE);
+  lv_obj_remove_flag(s_toast, LV_OBJ_FLAG_CLICKABLE);  // a tap reaches what is under it
   s_toastText.o = label(s_toast, 8, 10, 444, &ox16, TEXT, "", LV_TEXT_ALIGN_CENTER);
   hide(s_toast, true);
 
@@ -1425,6 +1441,7 @@ void uiBegin(PressHandler onPress, const char *version) {
   gear(s_logo, 0, 74, s_pill[1]);
   lv_obj_align(lv_obj_get_parent(s_pill[1].o), LV_ALIGN_BOTTOM_MID, 0, 0);
   uiMoneyBegin(s_page[2]);
+  uiSpotsBegin(s_online);
   uiBoomBegin(s_online);
   uiSettingsBegin(version);
 

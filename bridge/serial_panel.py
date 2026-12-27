@@ -26,6 +26,7 @@ from callouts import Callouts
 from memory import FILE as MEMORY
 from memory import Memory
 from panel_link import UsbLink, WifiLink, find_port, open_port  # noqa: F401 (the test tools use open_port)
+from spots import MOST as MOST_SPOTS
 from tabs import ALL, COMBAT, FLIGHT, JOB, PILOT, SHIP, Tabs, kind
 
 BUTTONS_FILE = Path(__file__).resolve().parent / "buttons.json"
@@ -756,6 +757,16 @@ def money_message(earnings) -> dict:
                   for at, what, change, times in some["rows"]]}
 
 
+def spots_messages(spots, opens: int) -> list[dict]:
+    """The page with the places you saved. `opens`: 1 shows it, 2 closes it if it came up by itself, 0 leaves it."""
+    def when(spot):
+        return time.strftime("%b %d %H:%M", time.localtime(spot["at"]))
+    here = spots.here
+    rows = [[s["id"], plain(s["name"]), plain(spots.place(s)), when(s), plain(spots.away(s)), *(f"{n / 1000:,.1f} km" for n in s["xyz"])] for s in spots.list]
+    return ([{"t": "sp0", "h": [plain(spots.place(here)), when(here)] if here else []}]
+            + [{"t": "sp", "l": rows[i:i + 8]} for i in range(0, len(rows), 8)] + [{"t": "sp1", "o": opens}])
+
+
 # The panel turns letters into sounds by rule and gets these wrong. Spelled like this it hears them.
 SOUNDS_LIKE = {"A T C": "EIGHTY SEE", "V TOL": "VEE TALL", "A": "UH", "AREA": "AIRY UH", "LIMITER": "LIMIT ER", "DECOUPLED": "DEE COUPLED",
                "MINING": "MY NING", "SAY HI": "SEY HIGH"}
@@ -809,6 +820,8 @@ class SerialPanel:
         self.ship_due = 0.0  # when to stop waiting for the panel to confirm the picture
         self.shown_tabs: set[int] = set()
         self.sent_money: tuple | None = None
+        self.can_mark, self.sent_spots = False, 0  # saved spots came with firmware 0.7
+        self.spots_told, self.spots_saved = hub.spots.told, hub.spots.saved
         self.last_ship = self.last_name = ""
         self.aboard = self.wrecked = 0.0
         self.game_clock, self.ticked = None, time.monotonic()  # the clock in the last frame, and when it last moved
@@ -845,7 +858,7 @@ class SerialPanel:
             print(f"[panel] {self.link.kind} {self.link.name}: firmware {msg.get('fw')}, touch "
                   f"{'ok' if msg.get('touch') else 'NOT FOUND'} {msg.get('err') or ''}".rstrip(), flush=True)
             version = tuple(int(n) for n in re.findall(r"\d+", msg.get("fw") or "0")[:3])
-            self.has_tabs, self.can_talk = version >= (0, 4), version >= (0, 5)
+            self.has_tabs, self.can_talk, self.can_mark = version >= (0, 4), version >= (0, 5), version >= (0, 7)
             self.session["units"] = version >= (0, 5, 3)
             self.words = bool(msg.get("say"))
             if msg.get("ip"):
@@ -889,6 +902,10 @@ class SerialPanel:
                 note = {"auto": "Tabs follow your seat", "everything": "Showing every tab"}.get(role, f"Tabs for a {role}")
                 await asyncio.to_thread(self.write, {"t": "r", "ok": True, "m": note})
                 return
+            if name.startswith("@spot"):  # not a game action either
+                ok, note = self.spot(name[5:])
+                await asyncio.to_thread(self.write, {"t": "r", "ok": ok, "m": plain(note)})
+                return
             if name.startswith("v_set_"):
                 self.tabs.tapped = time.monotonic()
             elif name.startswith("v_operator_mode_cycle"):
@@ -904,6 +921,23 @@ class SerialPanel:
                 if self.watching:
                     self.watching.cancel()
                 self.watching = asyncio.create_task(self.changed(MODE_BUTTONS[name])) if ok and name in MODE_BUTTONS else None
+
+    def spots(self) -> list[dict]:
+        """The list again, and whether its page comes up: when you typed the command, not when the panel was just plugged in."""
+        spots = self.hub.spots
+        told, saved = spots.told != self.spots_told and time.time() - spots.here["at"] < 10, spots.saved != self.spots_saved
+        self.sent_spots, self.spots_told, self.spots_saved = spots.version, spots.told, spots.saved
+        return spots_messages(spots, 1 if told else 2 if saved else 0)
+
+    def spot(self, what: str) -> tuple[bool, str]:
+        """"+Cave" saves the place you are at, "=3:Cave" renames spot 3, "-3" deletes it."""
+        spots, number = self.hub.spots, int(match[0]) if (match := re.match(r"\d{1,6}", what[1:])) else -1
+        if what[:1] == "+":
+            spot = spots.save(what[1:])
+            return bool(spot), f"Saved: {spot['name']}" if spot else "The list is full. Delete a spot first." if len(spots.list) >= MOST_SPOTS else "Type /showlocation in chat first"
+        if what[:1] == "=":
+            return (True, "Renamed") if spots.rename(number, what.partition(":")[2]) else (False, "That name does not work")
+        return (True, "Deleted") if what[:1] == "-" and spots.remove(number) else (False, "That spot is gone")
 
     def spindles(self, name: str) -> str:
         """On a ship that does not say where its spindles are, send out or in, never "the other way": then the panel knows."""
@@ -1013,6 +1047,7 @@ class SerialPanel:
             if self.afresh:  # here and not when it says hello, which can be halfway through the lines below
                 self.afresh = False
                 self.sent_actions = self.sent_tools = self.sent_groups = self.sent_ship = self.sent_money = None
+                self.sent_spots = 0
                 self.sent_extra = {}
             snap = with_spindles(self.hub.snapshot(), self.memory)
             self.fuse(snap)
@@ -1052,6 +1087,8 @@ class SerialPanel:
             if self.can_talk and self.sent_money != (told := (self.hub.earnings.version, int(self.hub.earnings.played // 60), len(self.hub.contracts.events))):
                 self.sent_money = told
                 await asyncio.to_thread(self.write, money_message(self.hub.earnings))
+            if self.can_mark and self.sent_spots != self.hub.spots.version:
+                await asyncio.to_thread(self.write, *self.spots())
             if self.memory.changed:
                 await asyncio.to_thread(self.memory.save)
             self.shown_tabs = {t[0] for t in values.get("tb", ())}

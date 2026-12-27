@@ -63,6 +63,7 @@ void uiSetting(const char *action) {
   if (is("full")) js_full();
   if (is("close")) uiSettings(false);
   if (is("moneyclose")) uiMoneyOpen(false);
+  if (!strncmp(action, "@my", 3)) uiSpotsAction(action + 3);
   if (is("boomhide")) uiBoomHide();
 }
 

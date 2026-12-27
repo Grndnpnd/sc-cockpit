@@ -36,7 +36,7 @@ def main() -> None:
         fonts.append(OUT / (font.stem + ".o"))
         zig("cc", *(f for f in FLAGS if f != "-fno-rtti"), "-Dlv_font_get_glyph_dsc_fmt_txt=web_glyph", "-c", "-o", fonts[-1], font)
     lvgl = [f for f in sorted((LIBS / "lvgl/src").rglob("*.c")) if not OTHER_CHIPS.search(f.as_posix())]
-    pages = [ROOT / "panel/src" / n for n in ("ui.cpp", "ui_more.cpp", "widgets.cpp")] + sorted((ROOT / "web/src").glob("*.cpp"))
+    pages = [ROOT / "panel/src" / n for n in ("ui.cpp", "ui_more.cpp", "ui_spots.cpp", "widgets.cpp")] + sorted((ROOT / "web/src").glob("*.cpp"))
     made = ROOT / "web/panel.wasm"
     zig("c++", *FLAGS, "-mexec-model=reactor", "-s", "-Wl,--gc-sections", "-o", made, *pages, *fonts, *lvgl)
     print(f"web/panel.wasm: {made.stat().st_size // 1024} KB")

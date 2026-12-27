@@ -27,6 +27,14 @@ void uiBattery();                                              // g_battery chan
 void uiMoneyBegin(lv_obj_t *page);
 void uiMoneyOpen(bool open);
 void uiMoney(JsonObjectConst m);                               // "mny": what you made this session
+// The places you saved (ui_spots.cpp)
+void uiSpotsBegin(lv_obj_t *screen);
+void uiSpots(JsonObjectConst m);                               // "sp0", "sp", "sp1": the list, and whether to show it
+void uiSpotsOpen(bool open);
+void uiSpotsLeave();
+void uiSpotsAction(const char *what);
+bool uiSpotsKnown();
+void uiSpotsShown();                                           // ui.cpp: the pin beside the place appears
 void uiBoomBegin(lv_obj_t *screen);
 void uiToastOff();
 bool uiBoomShown();

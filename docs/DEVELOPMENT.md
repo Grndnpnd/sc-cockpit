@@ -11,7 +11,7 @@ The bridge works out every value and sends short messages. The panel draws them 
 
 | Folder | Contents |
 |---|---|
-| `bridge/` | `bridge.py` game link and web page, `serial_panel.py` panel, `panel_link.py` USB and Wi-Fi, `tabs.py` which tabs show, `callouts.py` sounds, `earnings.py` contracts and money, `memory.py` per-ship memory, `screens.py` tablets, phones and touch monitors, `focus.py` keeps the game active while you touch a monitor, `buttons.json` buttons and phrases |
+| `bridge/` | `bridge.py` game link and web page, `serial_panel.py` panel, `panel_link.py` USB and Wi-Fi, `tabs.py` which tabs show, `callouts.py` sounds, `earnings.py` contracts and money, `memory.py` per-ship memory, `spots.py` saved spots, `screens.py` tablets, phones and touch monitors, `focus.py` keeps the game active while you touch a monitor, `buttons.json` buttons and phrases |
 | `dashboard/` | Web page, and the Screens page that adds a tablet |
 | `web/` | The panel's pages for a browser: `panel.wasm` is built from `panel/src/ui*.cpp`, `panel.js` draws them |
 | `panel/` | Firmware: Arduino, LVGL 9.5, PlatformIO |

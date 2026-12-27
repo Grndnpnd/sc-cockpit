@@ -12,7 +12,7 @@
 #include "ui.h"
 
 #define EXPORT(name) __attribute__((export_name(#name))) extern "C"
-static const char *VERSION = "0.6.2";
+static const char *VERSION = "0.7.0";
 bool g_app;
 int g_voice;
 float g_loud;
@@ -48,7 +48,7 @@ static void onPress(const char *action, uint32_t holdMs) {
   if (!strncmp(action, "@tab", 4)) { tell("{\"t\":\"tab\",\"n\":%d}", atoi(action + 4)); return; }
   if (!strcmp(action, "@bounce")) { tell("{\"t\":\"bounce\"}"); return; }
   if (!strncmp(action, "@stray", 6)) { tell("{\"t\":\"stray\",\"a\":\"%s\"}", action + 6); return; }
-  if (action[0] == '@' && strcmp(action, "@role") && strcmp(action, "@money")) { uiSetting(action); return; }
+  if (action[0] == '@' && strcmp(action, "@role") && strcmp(action, "@money") && strncmp(action, "@spot", 5)) { uiSetting(action); return; }
   soundPlay("tap");
   tell("{\"t\":\"press\",\"id\":%u,\"a\":\"%s\",\"h\":%u}", (unsigned)++s_pressId, action, (unsigned)holdMs);
 }
@@ -126,6 +126,7 @@ EXPORT(line) void line(const char *json, uint32_t ms) {
     uiResult(m["ok"] | false, m["m"] | "");
   }
   else if (is("mny")) uiMoney(m);
+  else if (!strncmp(t, "sp", 2)) uiSpots(m);
   else if (is("hi")) hello();
   else if (is("snd")) soundPlay(m["n"] | "");
   else if (is("page")) uiPick(m["n"] | 0);

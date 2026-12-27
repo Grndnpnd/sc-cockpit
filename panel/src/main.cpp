@@ -21,7 +21,7 @@
 #include "ui.h"
 #include "voice.h"
 
-static const char *VERSION = "0.6.2";
+static const char *VERSION = "0.7.0";
 static const uint32_t BAUD = 921600, OFFLINE_MS = 3000, DIM_MS = 120000;
 static const uint32_t DARK_MS = 600000;  // on the battery with no bridge for this long: screen off, a touch brings it back
 static const int DIMMED = 12, WIFI_START = 30;
@@ -120,7 +120,7 @@ static void onPress(const char *action, uint32_t holdMs) {
   if (!strncmp(action, "@tab", 4)) { out.printf(">{\"t\":\"tab\",\"n\":%d}\n", atoi(action + 4)); return; }  // you picked this page
   if (!strcmp(action, "@bounce")) { out.printf(">{\"t\":\"bounce\"}\n"); return; }  // the idle page wants another ship
   if (!strncmp(action, "@stray", 6)) { out.printf(">{\"t\":\"stray\",\"a\":\"%s\"}\n", action + 6); return; }  // a touch it ignored
-  if (action[0] == '@' && strcmp(action, "@role") && strcmp(action, "@money")) { uiSetting(action); return; }  // a button on the settings screen
+  if (action[0] == '@' && strcmp(action, "@role") && strcmp(action, "@money") && strncmp(action, "@spot", 5)) { uiSetting(action); return; }  // a button on the settings screen
   soundPlay("tap");
   out.printf(">{\"t\":\"press\",\"id\":%u,\"a\":\"%s\",\"h\":%u}\n", (unsigned)++s_pressId, action, (unsigned)holdMs);
 }
@@ -208,6 +208,7 @@ static void handle(char *line, bool wifi) {
     uiResult(ok, m["m"] | "");
   }
   else if (!strcmp(t, "mny")) uiMoney(m);
+  else if (!strncmp(t, "sp", 2)) uiSpots(m);
   else if (!strcmp(t, "hi")) hello();
   else if (!strcmp(t, "snd")) soundPlay(m["n"] | "");
   else if (!strcmp(t, "v0")) s_phrases.clear();

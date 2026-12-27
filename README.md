@@ -22,6 +22,8 @@ Screens show made-up flight data.
 - **Buttons fit the ship:** mining, salvage, refuelling, cargo, combat, ground vehicles.
 - **Warnings** for missile locks, missiles, shields, hull and engines, on every page.
 - **Pilot page:** vitals, helmet, contract, events, and aUEC earned per session and per hour.
+- **Saved spots.** Type `/showlocation` in the game's chat, then tap a name such as Cave or Wreck. Tap the place at the top
+  for your list.
 - **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud. Turn
   it on under the gear, Voice commands; the panel lists every phrase there.
 - **Other screens:** use a tablet, phone or touch monitor instead of the panel, or next to it.
@@ -75,7 +77,7 @@ in `bridge/serial_panel.py`, action names in `bridge/actions_live.json`.
 ## Limits
 
 The game's service has no data on your target, missile count, cargo or scan results, and no actions for firing, missiles,
-decoys or jump points. A self-destruct started with a key can't be seen either.
+decoys or jump points. A self-destruct started with a key can't be seen either. It sends place names only, no coordinates. Planets and moons turn, so saved spots on them show no distance.
 
 Not yet tried in the game: tankers, ground vehicles, docking and folding wings. Door lock buttons are accepted, but the game
 never reports the doors as locked.
@@ -83,10 +85,11 @@ never reports the doors as locked.
 ## Privacy
 
 Data stays between your PC and your screens. The panel's Wi-Fi is encrypted. Tablets and phones use plain HTTP on your home
-network: others on it could read the flight data, but can't press buttons without the screen's key. The microphone is off until you turn on voice commands. The panel listens
-only while the game is connected. The
-bridge reads the telemetry passphrase and `Game.log` from your game folder and sends them nowhere. The Wi-Fi password is stored
-unencrypted on the panel.
+network: others on it could read the flight data, but can't press buttons without the screen's key. The microphone is off
+until you turn on voice commands. The panel listens only while the game is connected. The bridge reads the telemetry
+passphrase and `Game.log` from your game folder and sends them nowhere. It looks at the clipboard only when something is
+copied while the game is in front, and uses only what `/showlocation` copies. Saved spots stay in `bridge/spots.json`. The
+Wi-Fi password is stored unencrypted on the panel.
 
 ## Docs
 
