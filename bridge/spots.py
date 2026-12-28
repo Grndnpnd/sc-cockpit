@@ -12,7 +12,6 @@ import ctypes
 import json
 import math
 import re
-import statistics
 import sys
 import time
 from collections import deque
@@ -37,21 +36,22 @@ def parse(text: str) -> list[float] | None:
 
 
 class Clock:
-    """The game's clock at any moment. It comes with every frame, a little early or late, so the middle of the last few seconds counts."""
+    """The game's clock at any moment. It comes with every frame. Frames are often late, by up to seconds, and hardly ever
+    early, so the earliest of the last two minutes tell the time; the very first of them can still be a stray."""
 
     def __init__(self):
-        self.ahead: deque = deque(maxlen=60)
+        self.ahead: deque = deque(maxlen=2400)
 
     def tick(self, game_ms: int, now: float) -> None:
         if game_ms:
             ahead = game_ms - now * 1000
-            if self.ahead and abs(ahead - statistics.median(self.ahead)) > 60_000:  # this PC's clock was set, or it is another game
+            if self.ahead and abs(ahead - self.ahead[-1]) > 60_000:  # this PC's clock was set, or it is another game
                 self.ahead.clear()
             self.ahead.append(ahead)
 
     def at(self, now: float) -> int:
         """In milliseconds, 0 if not known."""
-        return round(now * 1000 + statistics.median(self.ahead)) if self.ahead else 0
+        return round(now * 1000 + sorted(self.ahead)[int(0.9 * (len(self.ahead) - 1))]) if self.ahead else 0
 
 
 class Clipboard:
@@ -126,10 +126,12 @@ class Clipboard:
 
 
 def metres(n: float) -> str:
-    for size, unit in ((1e9, "Gm"), (1e6, "Mm"), (1e3, "km")):
-        if n >= size * 0.9995:
-            n /= size
-            return f"{n:.0f} {unit}" if n >= 100 else f"{n:.1f} {unit}"
+    if n >= 0.9995e9:
+        n /= 1e9
+        return f"{n:.0f} Gm" if n >= 100 else f"{n:.1f} Gm"
+    if n >= 999.5:
+        n /= 1e3
+        return f"{n:,.0f} km" if n >= 99.95 else f"{n:.1f} km"
     return f"{n:.0f} m"
 
 

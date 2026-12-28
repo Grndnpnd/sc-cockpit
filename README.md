@@ -24,6 +24,7 @@ Screens show made-up flight data.
 - **Pilot page:** vitals, helmet, contract, events, and aUEC earned per session and per hour.
 - **Saved spots.** Type `/showlocation` in the game's chat, then tap a name such as Cave or Wreck. Tap the place at the top
   for your list. **Guide me back** shows the distance and marks the heading on the compass; type the command again for a new distance.
+  On foot, turn until your helmet's compass reads that heading.
 - **Sounds and voice commands.** Say "Computer", then "gear up" or "missile mode". Recognized on the panel, no cloud. Turn
   it on under the gear, Voice commands; the panel lists every phrase there.
 - **Other screens:** use a tablet, phone or touch monitor instead of the panel, or next to it.
